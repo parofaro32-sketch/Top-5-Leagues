@@ -2579,5 +2579,222 @@ class TransfersCog(commands.Cog):
                 pass
 
 
+    @app_commands.command(name="playerevert", description="Admin: revert a player to a section (e.g. Free Agents)")
+    @app_commands.describe(player_name="Player name to revert", section="Target section")
+    @app_commands.choices(section=[
+        app_commands.Choice(name="Free Agents", value="free_agents"),
+    ])
+    @app_commands.default_permissions(administrator=True)
+    async def playerevert(self, interaction: discord.Interaction, player_name: str, section: app_commands.Choice[str]):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            perms = interaction.user.guild_permissions if interaction.guild else None
+            if not (perms and (perms.administrator or perms.manage_guild)):
+                await interaction.followup.send("Admin/Manage Server permission required.", ephemeral=True)
+                return
+
+            if section.value != "free_agents":
+                await interaction.followup.send("Unsupported section. Use `Free Agents`.", ephemeral=True)
+                return
+
+            target_team_id = 9000001
+            pname = str(player_name or "").strip()
+            if not pname:
+                await interaction.followup.send("Player name is required.", ephemeral=True)
+                return
+
+            rows = await self.bot.db.fetchall(
+                "SELECT * FROM players WHERE LOWER(name)=LOWER(?) ORDER BY season DESC, updated_at DESC",
+                (pname,),
+            )
+            if not rows:
+                # try partial match
+                rows = await self.bot.db.fetchall(
+                    "SELECT * FROM players WHERE LOWER(name) LIKE ? ORDER BY season DESC, updated_at DESC LIMIT 20",
+                    (f"%{pname.lower()}%",),
+                )
+            if not rows:
+                await interaction.followup.send(f"No player found matching `{pname}`.", ephemeral=True)
+                return
+
+            # Pick latest season rows for the matched player (prefer exact name match)
+            dict_rows = [dict(r) for r in rows]
+            exact = [r for r in dict_rows if str(r.get("name") or "").lower() == pname.lower()]
+            candidates = exact if exact else dict_rows
+            # If multiple different players matched, be explicit
+            names = sorted({str(r.get("name") or "") for r in candidates if r.get("name")})
+            if len(names) > 1:
+                await interaction.followup.send(
+                    "Multiple players matched. Be more specific:\n" + "\n".join(f"- {n}" for n in names[:15]),
+                    ephemeral=True,
+                )
+                return
+
+            player_display = names[0] if names else pname
+            latest_season = max(int(r.get("season") or 0) for r in candidates)
+            season_rows = [r for r in candidates if int(r.get("season") or 0) == latest_season]
+
+            # Find rows not already on free agents
+            to_move = [r for r in season_rows if int(r.get("team_api_id") or 0) != target_team_id]
+            if not to_move:
+                await interaction.followup.send(
+                    f"**{player_display}** (season {latest_season}) is already a Free Agent.",
+                    ephemeral=True,
+                )
+                return
+
+            now = utc_now_iso()
+            moved = []
+            errors = []
+            for pr in to_move:
+                player_api_id = int(pr.get("api_id") or 0)
+                old_team_id = int(pr.get("team_api_id") or 0)
+                season_year = int(pr.get("season") or latest_season)
+                if not player_api_id or not old_team_id:
+                    continue
+                try:
+                    # Find matching confirmed transfer for budget reversal / audit
+                    transfer = await self.bot.db.fetchone(
+                        """
+                        SELECT * FROM season_transfers
+                        WHERE player_api_id=? AND to_team_api_id=? AND status='confirmed'
+                        ORDER BY updated_at DESC, id DESC LIMIT 1
+                        """,
+                        (player_api_id, old_team_id),
+                    )
+                    tr = dict(transfer) if transfer else None
+                    season_id = str(tr.get("season_id")) if tr and tr.get("season_id") else None
+                    fee = int((tr or {}).get("fee") or 0)
+                    wage = int((tr or {}).get("wage") or 0)
+                    signing_bonus = int((tr or {}).get("signing_bonus") or 0)
+
+                    async with self.bot.db.transaction():
+                        # Move players row (PK includes team_api_id)
+                        old_rows = await self.bot.db.fetchall(
+                            "SELECT * FROM players WHERE api_id=? AND season=? AND team_api_id=?",
+                            (player_api_id, season_year, old_team_id),
+                        )
+                        for orow in old_rows:
+                            pd = dict(orow)
+                            await self.bot.db.execute(
+                                "DELETE FROM players WHERE api_id=? AND team_api_id=? AND season=?",
+                                (player_api_id, old_team_id, season_year),
+                            )
+                            pd["team_api_id"] = target_team_id
+                            # Reinsert via upsert helper
+                            await self.bot.db.upsert_players([pd], target_team_id, season_year)
+
+                        # season_player_stats
+                        if season_id:
+                            sps_rows = await self.bot.db.fetchall(
+                                "SELECT * FROM season_player_stats WHERE season_id=? AND player_api_id=? AND team_api_id=?",
+                                (str(season_id), player_api_id, old_team_id),
+                            )
+                            for sr in sps_rows:
+                                sd = dict(sr)
+                                await self.bot.db.execute(
+                                    "DELETE FROM season_player_stats WHERE season_id=? AND team_api_id=? AND player_api_id=?",
+                                    (str(season_id), old_team_id, player_api_id),
+                                )
+                                sd["team_api_id"] = target_team_id
+                                await self.bot.db.execute(
+                                    """INSERT INTO season_player_stats(season_id,team_api_id,player_api_id,player_name,appearances,starts,minutes_played,goals,assists,yellow_cards,red_cards,clean_sheets,saves,rating_sum,rating_count,avg_rating,motm,updated_at)
+                                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                                       ON CONFLICT(season_id,team_api_id,player_api_id) DO UPDATE SET
+                                       player_name=excluded.player_name,appearances=excluded.appearances,starts=excluded.starts,minutes_played=excluded.minutes_played,
+                                       goals=excluded.goals,assists=excluded.assists,yellow_cards=excluded.yellow_cards,red_cards=excluded.red_cards,
+                                       clean_sheets=excluded.clean_sheets,saves=excluded.saves,rating_sum=excluded.rating_sum,rating_count=excluded.rating_count,
+                                       avg_rating=excluded.avg_rating,motm=excluded.motm,updated_at=excluded.updated_at""",
+                                    (str(season_id), target_team_id, player_api_id, sd.get("player_name"), int(sd.get("appearances") or 0), int(sd.get("starts") or 0), int(sd.get("minutes_played") or 0),
+                                     int(sd.get("goals") or 0), int(sd.get("assists") or 0), int(sd.get("yellow_cards") or 0), int(sd.get("red_cards") or 0),
+                                     int(sd.get("clean_sheets") or 0), int(sd.get("saves") or 0), float(sd.get("rating_sum") or 0.0), int(sd.get("rating_count") or 0), float(sd.get("avg_rating") or 0.0),
+                                     int(sd.get("motm") or 0), now),
+                                )
+
+                        # career stats
+                        try:
+                            await self.bot.db.execute(
+                                "UPDATE player_career_stats SET current_team_api_id=?, updated_at=? WHERE player_api_id=?",
+                                (target_team_id, now, player_api_id),
+                            )
+                        except Exception:
+                            pass
+
+                        # mark transfer reverted
+                        if tr:
+                            tid = int(tr.get("id") or 0)
+                            await self.bot.db.execute(
+                                "UPDATE season_transfers SET status='reverted', note=COALESCE(note,'') || ?, updated_at=? WHERE id=?",
+                                (" [reverted-to-free-agent-by-admin]", now, tid),
+                            )
+                            # best-effort budget reversal
+                            if season_id:
+                                total_cost = max(0, fee) + max(0, signing_bonus)
+                                if total_cost > 0 or wage > 0:
+                                    await self.bot.db.execute(
+                                        """UPDATE season_teams SET
+                                           transfer_budget = COALESCE(transfer_budget,0) + ?,
+                                           wage_budget = COALESCE(wage_budget,0) + ?,
+                                           updated_at=?
+                                           WHERE season_id=? AND team_api_id=?""",
+                                        (total_cost, max(0, wage), now, str(season_id), old_team_id),
+                                    )
+                                from_tid = tr.get("from_team_api_id")
+                                if from_tid is not None and int(from_tid) != target_team_id and fee > 0:
+                                    await self.bot.db.execute(
+                                        """UPDATE season_teams SET
+                                           transfer_budget = MAX(0, COALESCE(transfer_budget,0) - ?),
+                                           updated_at=?
+                                           WHERE season_id=? AND team_api_id=?""",
+                                        (max(0, fee), now, str(season_id), int(from_tid)),
+                                    )
+
+                        # audit record
+                        try:
+                            await self.bot.db.execute(
+                                """INSERT INTO player_transfers(player_api_id,from_team_api_id,to_team_api_id,season,transfer_date,transfer_type,note,created_at)
+                                   VALUES(?,?,?,?,?,?,?,?)""",
+                                (player_api_id, old_team_id, target_team_id, season_year, now[:10], "admin_revert", "Reverted to free agent by /playerevert", now),
+                            )
+                        except Exception:
+                            pass
+
+                    # resolve team name for report
+                    team_name = None
+                    if season_id:
+                        trow = await self.bot.db.fetchone(
+                            "SELECT team_name FROM season_teams WHERE season_id=? AND team_api_id=? LIMIT 1",
+                            (str(season_id), old_team_id),
+                        )
+                        if trow:
+                            team_name = str(dict(trow).get("team_name") or "") or None
+                    moved.append({"from_team_api_id": old_team_id, "from_team_name": team_name, "season": season_year, "transfer_id": (tr or {}).get("id")})
+                except Exception as e:
+                    logger.exception("playerevert failed for player_api_id=%s season=%s", player_api_id, season_year)
+                    errors.append(f"{player_display} (season {season_year}, team {old_team_id}): {type(e).__name__}: {e}")
+
+            if not moved and errors:
+                await interaction.followup.send("Revert failed:\n" + "\n".join(errors)[:3800], ephemeral=True)
+                return
+
+            lines = [f"**{player_display}** reverted to **Free Agents** (team `{target_team_id}`)."]
+            for m in moved:
+                tlabel = m.get("from_team_name") or str(m.get("from_team_api_id"))
+                tid = m.get("transfer_id")
+                extra = f", transfer `{tid}` marked reverted" if tid else ""
+                lines.append(f"- Season {m.get('season')}: moved from **{tlabel}**{extra}")
+            if errors:
+                lines.append("")
+                lines.append("Errors:")
+                lines.extend(f"- {e}" for e in errors[:5])
+            await interaction.followup.send("\n".join(lines)[:3900], ephemeral=True)
+        except Exception:
+            logger.exception("playerevert command failed")
+            try:
+                await interaction.followup.send("Failed to revert player.", ephemeral=True)
+            except Exception:
+                pass
+
+
 async def setup(bot):
     await bot.add_cog(TransfersCog(bot))
