@@ -1850,12 +1850,18 @@ class TransfersCog(commands.Cog):
             srow = await self.bot.season_service.get_season(str(season_id)) if season_id else None
             syear = int((srow or {}).get("season_year") or 2026)
             cur_team = await self.bot.db.fetchone(
-                "SELECT team_api_id, team_name FROM players WHERE api_id=? AND season=? ORDER BY updated_at DESC LIMIT 1",
+                "SELECT team_api_id FROM players WHERE api_id=? AND season=? ORDER BY updated_at DESC LIMIT 1",
                 (player_api_id, syear),
             )
             cur_tid = int(dict(cur_team).get("team_api_id") or 0) if cur_team else 0
             if cur_tid != 9000001:
-                cur_name = dict(cur_team).get("team_name") if cur_team else None
+                cur_name = None
+                if season_id and cur_tid:
+                    trow = await self.bot.db.fetchone(
+                        "SELECT team_name FROM season_teams WHERE season_id=? AND team_api_id=? LIMIT 1",
+                        (str(season_id), cur_tid),
+                    )
+                    cur_name = str(dict(trow).get("team_name") or "") if trow else None
                 return {"ok": False, "reason": f"Player is no longer a free agent" + (f" (currently at {cur_name})." if cur_name else ".")}
 
         res = await self.bot.season_service.create_pending_transfer(
