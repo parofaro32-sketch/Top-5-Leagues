@@ -24,7 +24,7 @@ class FootballBot(commands.Bot):
         self.settings = settings
         self.db = db
         self.football_data = FootballDataService(settings, db)
-        self.match_service = MatchService(db)
+        self.match_service = MatchService(db, llm_service=self.llm_service)
         self.season_service = SeasonService(db)
         self.llm_service = LLMService(settings)
 
@@ -48,6 +48,7 @@ class FootballBot(commands.Bot):
             "bot.cogs.press",
             "bot.cogs.apistatus",
             "bot.cogs.botlogs",
+            "bot.cogs.kits",
         ):
             try:
                 await self.load_extension(ext)

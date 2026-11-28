@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import logging
 import random
@@ -79,6 +80,8 @@ class ActiveMatchSession:
                 logger.info("MATCH_SERVICE start blocked - setup incomplete match_id=%s missing=%s", self.state.id, missing)
                 return []
             out = self.engine.start()
+            if inspect.isawaitable(out):
+                out = await out
             await self.append_events(out)
             await self.save()
             return out
@@ -90,6 +93,8 @@ class ActiveMatchSession:
                 logger.info("MATCH_SERVICE start blocked - setup incomplete match_id=%s missing=%s", self.state.id, missing)
                 return []
             out = self.engine.start() if self.state.status == "setup" else []
+            if inspect.isawaitable(out):
+                out = await out
             await self.append_events(out)
             if tick_callback and out:
                 try:
@@ -97,8 +102,11 @@ class ActiveMatchSession:
                 except Exception:
                     logger.exception("MATCH_SERVICE tick_callback failed (start) match_id=%s", self.state.id)
             try:
-                loop = asyncio.get_running_loop()
-                step = await loop.run_in_executor(None, self.engine.simulate_until_break_or_end)
+                if inspect.iscoroutinefunction(getattr(self.engine, "simulate_until_break_or_end", None)):
+                    step = await self.engine.simulate_until_break_or_end()
+                else:
+                    loop = asyncio.get_running_loop()
+                    step = await loop.run_in_executor(None, self.engine.simulate_until_break_or_end)
                 out.extend(step.events)
                 await self.append_events(step.events)
                 if tick_callback and step.events:
@@ -115,6 +123,8 @@ class ActiveMatchSession:
         async with self.lock:
             try:
                 evs = self.engine.resume_after_break()
+                if inspect.isawaitable(evs):
+                    evs = await evs
             except Exception:
                 logger.exception("MATCH_SERVICE resume_after_break failed match_id=%s", self.state.id)
                 evs = []
@@ -125,8 +135,11 @@ class ActiveMatchSession:
                 except Exception:
                     logger.exception("MATCH_SERVICE tick_callback failed (resume) match_id=%s", self.state.id)
             try:
-                loop = asyncio.get_running_loop()
-                step = await loop.run_in_executor(None, self.engine.simulate_until_break_or_end)
+                if inspect.iscoroutinefunction(getattr(self.engine, "simulate_until_break_or_end", None)):
+                    step = await self.engine.simulate_until_break_or_end()
+                else:
+                    loop = asyncio.get_running_loop()
+                    step = await loop.run_in_executor(None, self.engine.simulate_until_break_or_end)
                 evs.extend(step.events)
                 await self.append_events(step.events)
                 if tick_callback and step.events:
@@ -318,8 +331,9 @@ class ActiveMatchSession:
 
 
 class MatchService:
-    def __init__(self, db: Database):
+    def __init__(self, db: Database, llm_service=None):
         self.db = db
+        self.llm_service = llm_service
         self.sessions: dict[str, ActiveMatchSession] = {}
 
     def _players_from_squad(self, squad: list[dict[str, Any]], team_api_id: int) -> list[Player]:
@@ -383,12 +397,23 @@ class MatchService:
         atac = away_tactics or (generate_ai_tactics(rng) if away_manager_id is None else default_tactics())
         home_players = self._players_from_squad(home_squad, ht.api_id) + self._players_from_squad(home_custom_players or [], ht.api_id)
         away_players = self._players_from_squad(away_squad, at.api_id) + self._players_from_squad(away_custom_players or [], at.api_id)
-        engine = MatchEngine.initialize(
-            match_id=new_match_id(), guild_id=guild_id, channel_id=channel_id, mode=mode,
-            home_team=ht, away_team=at, home_lineup=hl, away_lineup=al,
-            home_tactics=htac, away_tactics=atac,
-            home_players=home_players, away_players=away_players,
-        )
+        use_llm_engine = bool(getattr(self.llm_service, "enabled", False))
+        if use_llm_engine:
+            from engine.llm_match_engine import LLMMatchEngine
+            engine = LLMMatchEngine.initialize(
+                match_id=new_match_id(), guild_id=guild_id, channel_id=channel_id, mode=mode,
+                home_team=ht, away_team=at, home_lineup=hl, away_lineup=al,
+                home_tactics=htac, away_tactics=atac,
+                home_players=home_players, away_players=away_players,
+                llm_service=self.llm_service,
+            )
+        else:
+            engine = MatchEngine.initialize(
+                match_id=new_match_id(), guild_id=guild_id, channel_id=channel_id, mode=mode,
+                home_team=ht, away_team=at, home_lineup=hl, away_lineup=al,
+                home_tactics=htac, away_tactics=atac,
+                home_players=home_players, away_players=away_players,
+            )
         session = ActiveMatchSession(state=engine.state, engine=engine, db=self.db, home_manager_id=home_manager_id, away_manager_id=away_manager_id)
         # Season/competition linkage
         session.state.season_id = season_id
@@ -411,6 +436,8 @@ class MatchService:
         sub.setdefault("initial_deadline_seconds", 20 * 60)
         sub.setdefault("extension_seconds", 10 * 60)
         sub.setdefault("stats_persisted", False)
+        if use_llm_engine:
+            sub["engine_type"] = "llm"
         self.sessions[engine.state.id] = session
         await session.save()
         return session
@@ -425,7 +452,13 @@ class MatchService:
         if not row:
             return None
         state = MatchState.from_dict(self.db.loads(row["state_json"]))
-        engine = MatchEngine(state)
+        sub = state.submission or {}
+        use_llm_engine = str(sub.get("engine_type") or "") == "llm" and bool(getattr(self.llm_service, "enabled", False))
+        if use_llm_engine:
+            from engine.llm_match_engine import LLMMatchEngine
+            engine = LLMMatchEngine(state, llm_service=self.llm_service)
+        else:
+            engine = MatchEngine(state)
         home_manager_id = None
         away_manager_id = None
         try:

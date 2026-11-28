@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import logging
 import re
 import time
@@ -1725,6 +1726,7 @@ class SimCog(commands.Cog):
             "var_review", "var_overturn", "disallowed_goal",
             "half_time", "full_time", "tactical_break", "break_resume",
             "kickoff", "second_half_kickoff", "stoppage_time",
+            "llm_commentary", "error",
         }
         NOTABLE = {
             "shot", "save", "block", "chance", "penalty_awarded", "yellow_card",
@@ -1947,17 +1949,19 @@ class SimCog(commands.Cog):
         return None
 
     async def _handle_break(self, channel: discord.abc.Messageable, session) -> list[dict[str, Any]]:
+        is_llm = str(session.state.submission.get("engine_type") or "") == "llm" or session.engine.__class__.__name__ == "LLMMatchEngine"
         # Interval marker for completed segment
         label = self._interval_break_label(session)
-        if label:
+        if label and not is_llm:
             try:
                 await channel.send(label)
             except Exception:
                 logger.exception("Failed to send interval break label")
 
         # Tactical break reports (stat sheet, injuries, physical condition, live ratings)
-        await self._send_tactical_break_sheets(channel, session, is_full_time=False)
-        await self._send_live_ratings(channel, session)
+        if not is_llm:
+            await self._send_tactical_break_sheets(channel, session, is_full_time=False)
+            await self._send_live_ratings(channel, session)
 
         # Auto-resolve AI sides immediately (subs/tactics) and capture events to show
         action_evs = await session.auto_resolve_ai_sides_if_ready()
@@ -2065,13 +2069,15 @@ class SimCog(commands.Cog):
             ))
 
             # Starting lineups
-            try:
-                await _lineup_diag("home")
-                await _lineup_diag("away")
-                await channel.send(_format_lineup(st, "home"))
-                await channel.send(_format_lineup(st, "away"))
-            except Exception:
-                logger.exception("Failed to send starting lineups")
+            is_llm_match_flow = str(session.state.submission.get("engine_type") or "") == "llm" or session.engine.__class__.__name__ == "LLMMatchEngine"
+            if not is_llm_match_flow:
+                try:
+                    await _lineup_diag("home")
+                    await _lineup_diag("away")
+                    await channel.send(_format_lineup(st, "home"))
+                    await channel.send(_format_lineup(st, "away"))
+                except Exception:
+                    logger.exception("Failed to send starting lineups")
 
             # Main loop: always drive simulation forward until full time
             loop_guard = 0
@@ -2106,12 +2112,13 @@ class SimCog(commands.Cog):
                             await asyncio.sleep(1)
                             continue
                         # Resume into next interval segment
-                        next_msg = _next_interval_text(pending, session.state)
-                        if next_msg:
-                            try:
-                                await channel.send(next_msg)
-                            except Exception:
-                                logger.exception("Failed to send next interval announcement")
+                        if not is_llm_match_flow:
+                            next_msg = _next_interval_text(pending, session.state)
+                            if next_msg:
+                                try:
+                                    await channel.send(next_msg)
+                                except Exception:
+                                    logger.exception("Failed to send next interval announcement")
                         evs = await session.continue_after_break()
                         logger.info(
                             "MATCH_FLOW resumed_after_break match_id=%s from=%s events=%s new_status=%s new_phase=%s minute=%s pending=%s",
@@ -2128,17 +2135,21 @@ class SimCog(commands.Cog):
                                 await self._send_events_live(channel, kickoff_evs, delay=0.5, state=session.state)
                             except Exception:
                                 logger.exception("Failed to send kickoff events match_id=%s", session.state.id)
-                        interval_msg = _interval_text_for_state(session.state)
-                        if interval_msg:
-                            try:
-                                await channel.send(interval_msg)
-                            except Exception:
-                                logger.exception("Failed to send interval announcement")
+                        if not is_llm_match_flow:
+                            interval_msg = _interval_text_for_state(session.state)
+                            if interval_msg:
+                                try:
+                                    await channel.send(interval_msg)
+                                except Exception:
+                                    logger.exception("Failed to send interval announcement")
                         # Simulate rest of segment (engine already started)
                         async with session.lock:
                             try:
-                                loop = asyncio.get_running_loop()
-                                step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
+                                if inspect.iscoroutinefunction(getattr(session.engine, "simulate_until_break_or_end", None)):
+                                    step = await session.engine.simulate_until_break_or_end()
+                                else:
+                                    loop = asyncio.get_running_loop()
+                                    step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
                                 sim_evs = step.events
                                 await session.append_events(sim_evs)
                             except Exception:
@@ -2167,8 +2178,11 @@ class SimCog(commands.Cog):
                             evs = []
                         if not evs and session.state.status != "finished":
                             async with session.lock:
-                                loop = asyncio.get_running_loop()
-                                step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
+                                if inspect.iscoroutinefunction(getattr(session.engine, "simulate_until_break_or_end", None)):
+                                    step = await session.engine.simulate_until_break_or_end()
+                                else:
+                                    loop = asyncio.get_running_loop()
+                                    step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
                                 evs = step.events
                                 await session.append_events(evs)
                                 await session.save()
@@ -2211,8 +2225,11 @@ class SimCog(commands.Cog):
                     try:
                         if session.state.status != "finished" and not session.state.pending_break:
                             async with session.lock:
-                                loop = asyncio.get_running_loop()
-                                step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
+                                if inspect.iscoroutinefunction(getattr(session.engine, "simulate_until_break_or_end", None)):
+                                    step = await session.engine.simulate_until_break_or_end()
+                                else:
+                                    loop = asyncio.get_running_loop()
+                                    step = await loop.run_in_executor(None, session.engine.simulate_until_break_or_end)
                                 recovery_evs = list(step.events or [])
                                 if recovery_evs:
                                     try:
@@ -2227,33 +2244,40 @@ class SimCog(commands.Cog):
                         logger.exception("Match flow recovery failed match_id=%s", session.state.id)
                         await asyncio.sleep(1)
 
-            # Full-time interval marker + report (stat sheet, injuries, physical condition, then summary/details/ratings/analysis)
+            # Full-time interval marker + report
             _log_state("finished_loop_exit")
-            try:
-                st = session.state
-                h = st.home.team.name
-                a = st.away.team.name
-                end = f"90'+{st.stoppage_time_2}" if st.stoppage_time_2 else "90'"
-                await channel.send(_clamp(f"⏸️ **INTERVAL {h} vs {a} — Interval 4 (Minutes 76' to {end})**"))
-            except Exception:
-                pass
-            try:
-                await self._send_tactical_break_sheets(channel, session, is_full_time=True)
-                rep = session.report()
-                for msg in _format_report(rep):
-                    await channel.send(_clamp(msg, 1900))
-                    await asyncio.sleep(0.5)
-                logger.info("MATCH_FLOW full-time report sent match_id=%s score=%s", session.state.id, session.state.scoreline())
-            except Exception:
-                logger.exception("Failed to send full-time report match_id=%s", session.state.id)
+            is_llm_match = str(session.state.submission.get("engine_type") or "") == "llm" or session.engine.__class__.__name__ == "LLMMatchEngine"
+            if not is_llm_match:
                 try:
-                    await channel.send(_clamp(f"Full-time: {session.state.scoreline()}"))
+                    st = session.state
+                    h = st.home.team.name
+                    a = st.away.team.name
+                    end = f"90'+{st.stoppage_time_2}" if st.stoppage_time_2 else "90'"
+                    await channel.send(_clamp(f"⏸️ **INTERVAL {h} vs {a} — Interval 4 (Minutes 76' to {end})**"))
                 except Exception:
                     pass
+                try:
+                    await self._send_tactical_break_sheets(channel, session, is_full_time=True)
+                    rep = session.report()
+                    for msg in _format_report(rep):
+                        await channel.send(_clamp(msg, 1900))
+                        await asyncio.sleep(0.5)
+                    logger.info("MATCH_FLOW full-time report sent match_id=%s score=%s", session.state.id, session.state.scoreline())
+                except Exception:
+                    logger.exception("Failed to send full-time report match_id=%s", session.state.id)
+                    try:
+                        await channel.send(_clamp(f"Full-time: {session.state.scoreline()}"))
+                    except Exception:
+                        pass
+            else:
+                logger.info("MATCH_FLOW LLM full-time: report included in LLM output match_id=%s score=%s", session.state.id, session.state.scoreline())
             try:
-                persisted = await session.persist_player_stats()
-                if persisted:
-                    await channel.send(_clamp("📊 Player match and career statistics updated.", 1900))
+                if not is_llm_match:
+                    persisted = await session.persist_player_stats()
+                    if persisted:
+                        await channel.send(_clamp("📊 Player match and career statistics updated.", 1900))
+                else:
+                    logger.info("MATCH_FLOW skipping bot-side stat persistence for LLM match_id=%s", session.state.id)
             except Exception:
                 logger.exception("Failed to persist player stats match_id=%s", session.state.id)
             # Season automation: finalize fixture, update standings/season stats, advance matchday if complete
