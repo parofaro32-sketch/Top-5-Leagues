@@ -24,7 +24,7 @@ def test_config_default_llm_model_is_gemini_3_8_flash():
     try:
         os.environ.pop("LLM_MODEL", None)
         settings = load_settings()
-        assert settings.llm_model == "gemini-3.8-flash"
+        assert settings.llm_model == "gemini-3.5-flash"
     finally:
         if old is None:
             os.environ.pop("LLM_MODEL", None)
@@ -32,14 +32,13 @@ def test_config_default_llm_model_is_gemini_3_8_flash():
             os.environ["LLM_MODEL"] = old
 
 
-def test_env_example_uses_gemini_3_8_flash():
+def test_env_example_uses_gemini_3_5_and_2_5_defaults():
     content = Path(".env.example").read_text(encoding="utf-8")
-    assert "LLM_MODEL=gemini-3.8-flash" in content
-    # obsolete model should not be present as an active config value
-    assert "LLM_MODEL=gemini-2.5-flash" not in content
+    assert "LLM_MODEL=gemini-3.5-flash" in content
+    assert "gemini-2.5-flash" in content
 
 
-def test_llm_service_candidate_models_do_not_include_obsolete_2_5_flash():
+def test_llm_service_candidate_models_include_gemini_3_5_and_2_5_defaults():
     from config import Settings
     from services.llm_service import LLMService
 
@@ -59,13 +58,13 @@ def test_llm_service_candidate_models_do_not_include_obsolete_2_5_flash():
         api_max_retries=3,
         llm_api_key="test-key",
         llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        llm_model="gemini-3.8-flash",
+        llm_model="gemini-3.5-flash",
         llm_timeout=20,
     )
     svc = LLMService(settings)
     candidates = svc._candidate_models(None)
-    assert candidates[0] == "gemini-3.8-flash"
-    assert "gemini-2.5-flash" not in candidates
+    assert candidates[0] == "gemini-3.5-flash"
+    assert "gemini-2.5-flash" in candidates
     # no duplicates
     assert len(candidates) == len(set(candidates))
 
@@ -90,14 +89,14 @@ def test_llm_service_candidate_models_preserves_explicit_model_and_falls_back():
         api_max_retries=3,
         llm_api_key="test-key",
         llm_base_url="https://generativelanguage.googleapis.com/v1beta/openai",
-        llm_model="gemini-3.8-flash",
+        llm_model="gemini-3.5-flash",
         llm_timeout=20,
     )
     svc = LLMService(settings)
     candidates = svc._candidate_models("gemini-3-flash-preview")
     assert candidates[0] == "gemini-3-flash-preview"
-    assert "gemini-3.8-flash" in candidates
-    assert "gemini-2.5-flash" not in candidates
+    assert "gemini-3.5-flash" in candidates
+    assert "gemini-2.5-flash" in candidates
 
 
 # ---------------------------------------------------------------------------
