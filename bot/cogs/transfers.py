@@ -51,10 +51,11 @@ class ContractOfferModal(discord.ui.Modal, title="Contract Offer (Natural Langua
         except Exception:
             logger.exception("ContractOfferModal.on_submit failed offer_id=%s", self.offer_id)
             try:
+                msg = "I couldn't process that offer. Please try again."
                 if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=error_embed("Negotiation Error", "I couldn't process that offer. Please try again."), ephemeral=True)
+                    await interaction.response.send_message(content=msg, ephemeral=True)
                 else:
-                    await interaction.followup.send(embed=error_embed("Negotiation Error", "I couldn't process that offer. Please try again."), ephemeral=True)
+                    await interaction.followup.send(content=msg, ephemeral=True)
             except Exception:
                 pass
 
@@ -130,10 +131,11 @@ class BotFeeCounterModal(discord.ui.Modal, title="Bot Fee Negotiation"):
         except Exception:
             logger.exception("BotFeeCounterModal.on_submit failed offer_id=%s", self.offer_id)
             try:
+                msg = "I couldn't process that fee offer. Please try again."
                 if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=error_embed("Negotiation Error", "I couldn't process that fee offer. Please try again."), ephemeral=True)
+                    await interaction.response.send_message(content=msg, ephemeral=True)
                 else:
-                    await interaction.followup.send(embed=error_embed("Negotiation Error", "I couldn't process that fee offer. Please try again."), ephemeral=True)
+                    await interaction.followup.send(content=msg, ephemeral=True)
             except Exception:
                 pass
 
@@ -334,163 +336,229 @@ class TransfersCog(commands.Cog):
         except Exception:
             logger.exception("transfer interaction handler failed")
             try:
+                msg = "Something didn't go through. Please try again."
                 if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=error_embed("Interaction Failed", "Something didn't go through. Please try again."), ephemeral=True)
+                    await interaction.response.send_message(content=msg, ephemeral=True)
                 else:
-                    await interaction.followup.send(embed=error_embed("Interaction Failed", "Something didn't go through. Please try again."), ephemeral=True)
+                    await interaction.followup.send(content=msg, ephemeral=True)
             except Exception:
                 pass
+
+    @commands.Cog.listener()
+    async def on_message(self, message: discord.Message):
+        try:
+            if message.author.bot or not message.guild:
+                return
+            ref = getattr(message, "reference", None)
+            if not ref or not getattr(ref, "message_id", None):
+                return
+            replied_to_id = int(ref.message_id)
+            content = str(message.content or "").strip()
+            if not content:
+                return
+
+            # Find an active negotiation waiting for this reply
+            rows = await self.bot.db.fetchall(
+                """SELECT * FROM transfer_offers
+                   WHERE guild_id=? AND channel_id=? AND buying_user_id=?
+                     AND status IN ('negotiating','accepted','countered','rejected')
+                   ORDER BY updated_at DESC LIMIT 10""",
+                (int(message.guild.id), int(message.channel.id), int(message.author.id)),
+            )
+            offer = None
+            for row in rows or []:
+                d = dict(row)
+                try:
+                    meta = json.loads(d.get("meta_json") or "{}")
+                except Exception:
+                    meta = {}
+                pending_mid = meta.get("pending_reply_message_id")
+                if pending_mid and int(pending_mid) == replied_to_id:
+                    offer = d
+                    offer["_meta"] = meta
+                    break
+            if not offer:
+                return
+
+            # Route by stage/kind
+            stage = str(offer.get("stage") or "")
+            kind = str(offer.get("kind") or "")
+            status = str(offer.get("status") or "")
+
+            # Fee counter for botnego
+            if kind == "bot_offer" and stage == "club_offer" and status == "rejected":
+                await self.handle_bot_fee_text_reply(message, offer, content)
+                return
+            # Contract negotiation replies
+            if stage == "contract" and status in ("negotiating", "accepted", "countered"):
+                await self.handle_contract_text_reply(message, offer, content)
+                return
+        except Exception:
+            logger.exception("TransfersCog.on_message negotiation reply handler failed")
+
+    async def handle_contract_text_reply(self, message: discord.Message, offer: dict[str, Any], raw_msg: str):
+        try:
+            await self.handle_contract_modal_submit(interaction=None, modal=None, reply_message=message, raw_msg=raw_msg, offer=offer)
+        except Exception:
+            logger.exception("handle_contract_text_reply failed offer_id=%s", offer.get("id"))
+            try:
+                await message.reply(content="I couldn't process that reply right now. Please try again.", mention_author=False)
+            except Exception:
+                pass
+
+    async def handle_bot_fee_text_reply(self, message: discord.Message, offer: dict[str, Any], raw_msg: str):
+        try:
+            await self.handle_bot_fee_counter_submit(interaction=None, modal=None, reply_message=message, raw_msg=raw_msg, offer=offer)
+        except Exception:
+            logger.exception("handle_bot_fee_text_reply failed offer_id=%s", offer.get("id"))
+            try:
+                await message.reply(content="I couldn't process that reply right now. Please try again.", mention_author=False)
+            except Exception:
+                pass
+
+    async def _reply_ephemeral(self, interaction: discord.Interaction, content: str) -> None:
+        content = str(content or "")[:2000]
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.send_message(content=content, ephemeral=True)
+            else:
+                await interaction.followup.send(content=content, ephemeral=True)
+        except Exception:
+            pass
 
     async def handle_contract_submit_button(self, interaction: discord.Interaction, offer_id: int):
         offer = await self.get_offer(offer_id)
         if not offer:
-            msg = error_embed("Not Found", "This negotiation is no longer available.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This negotiation is no longer available.")
             return
         if interaction.user.id != int(offer.get("buying_user_id") or 0):
-            msg = error_embed("Not Allowed", "Only the buying manager can submit a contract offer.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "Only the buying manager can submit a contract offer.")
             return
         if offer.get("status") not in ("negotiating", "accepted", "countered"):
-            msg = error_embed("Inactive", "This negotiation is no longer active.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This negotiation is no longer active.")
             return
-        await interaction.response.send_modal(ContractOfferModal(self, int(offer_id)))
+        await self._reply_ephemeral(interaction, "Reply to the negotiation message with your contract offer (wage, role, signing bonus, years).")
 
     async def handle_contract_pullout(self, interaction: discord.Interaction, offer_id: int):
         offer = await self.get_offer(offer_id)
         if not offer:
-            msg = error_embed("Not Found", "This negotiation is no longer available.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This negotiation is no longer available.")
             return
         if interaction.user.id != int(offer.get("buying_user_id") or 0):
-            msg = error_embed("Not Allowed", "Only the buying manager can pull out.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "Only the buying manager can pull out.")
             return
-        await self.db_execute(
-            "UPDATE transfer_offers SET status='cancelled', updated_at=? WHERE id=?",
-            (utc_now_iso(), int(offer_id)),
+        meta = {}
+        try:
+            meta = json.loads(offer.get("meta_json") or "{}")
+        except Exception:
+            meta = {}
+        meta.pop("pending_reply_message_id", None)
+        meta["ended_reason"] = "manager_pulled_out"
+        await self.bot.db.execute(
+            "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
+            (_safe_meta_json(meta), utc_now_iso(), int(offer_id)),
         )
-        cancel_embed = info_embed("Negotiation Cancelled", "Negotiation cancelled by the buying manager.")
+        msg = "Negotiation cancelled by the buying manager."
         try:
             if not interaction.response.is_done():
-                await interaction.response.edit_message(embed=cancel_embed, view=None)
+                await interaction.response.edit_message(content=msg, embed=None, view=None)
             else:
-                await interaction.edit_original_response(embed=cancel_embed, view=None)
+                await interaction.edit_original_response(content=msg, embed=None, view=None)
         except Exception:
-            try:
-                if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=cancel_embed, ephemeral=True)
-                else:
-                    await interaction.followup.send(embed=cancel_embed, ephemeral=True)
-            except Exception:
-                pass
+            await self._reply_ephemeral(interaction, msg)
 
     async def handle_bot_fee_counter_button(self, interaction: discord.Interaction, offer_id: int):
         offer = await self.get_offer(offer_id)
         if not offer:
-            msg = error_embed("Not Found", "This negotiation is no longer available.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This negotiation is no longer available.")
             return
         if interaction.user.id != int(offer.get("buying_user_id") or 0):
-            msg = error_embed("Not Allowed", "Only the buying manager can submit a higher offer.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "Only the buying manager can submit a higher offer.")
             return
         if str(offer.get("kind") or "") != "bot_offer":
-            msg = error_embed("Invalid Offer", "This action is only available for bot transfer fee negotiations.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This action is only available for bot transfer fee negotiations.")
             return
-        if str(offer.get("status") or "") not in ("rejected", "countered", "negotiating"):
-            # If already moved to contract/completed/cancelled, don't allow fee counter.
-            if str(offer.get("stage") or "") == "contract" or str(offer.get("status") or "") in ("agreed", "completed", "cancelled", "expired"):
-                msg = error_embed("Inactive", "This fee negotiation is no longer active.")
-                if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=msg, ephemeral=True)
-                else:
-                    await interaction.followup.send(embed=msg, ephemeral=True)
-                return
-        await interaction.response.send_modal(BotFeeCounterModal(self, int(offer_id)))
+        if str(offer.get("stage") or "") == "contract" or str(offer.get("status") or "") in ("agreed", "completed", "cancelled", "expired"):
+            await self._reply_ephemeral(interaction, "This fee negotiation is no longer active.")
+            return
+        await self._reply_ephemeral(interaction, "Reply to the negotiation message with your higher fee offer, or type `walk away` to end negotiations.")
 
     async def handle_bot_fee_walkaway(self, interaction: discord.Interaction, offer_id: int):
         offer = await self.get_offer(offer_id)
         if not offer:
-            msg = error_embed("Not Found", "This negotiation is no longer available.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "This negotiation is no longer available.")
             return
         if interaction.user.id != int(offer.get("buying_user_id") or 0):
-            msg = error_embed("Not Allowed", "Only the buying manager can walk away.")
-            if not interaction.response.is_done():
-                await interaction.response.send_message(embed=msg, ephemeral=True)
-            else:
-                await interaction.followup.send(embed=msg, ephemeral=True)
+            await self._reply_ephemeral(interaction, "Only the buying manager can walk away.")
             return
         now = utc_now_iso()
-        await self.bot.db.execute(
-            "UPDATE transfer_offers SET status='cancelled', stage='ended', updated_at=? WHERE id=?",
-            (now, int(offer_id)),
-        )
-        cancel_embed = info_embed("Negotiation Ended", "You walked away from this bot transfer negotiation.")
+        meta = {}
         try:
-            if not interaction.response.is_done():
-                await interaction.response.edit_message(embed=cancel_embed, view=None)
-            else:
-                await interaction.edit_original_response(embed=cancel_embed, view=None)
+            meta = json.loads(offer.get("meta_json") or "{}")
         except Exception:
-            try:
-                if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=cancel_embed, ephemeral=True)
-                else:
-                    await interaction.followup.send(embed=cancel_embed, ephemeral=True)
-            except Exception:
-                pass
-
-    async def handle_bot_fee_counter_submit(self, interaction: discord.Interaction, modal: BotFeeCounterModal):
+            meta = {}
+        meta.pop("pending_reply_message_id", None)
+        meta["ended_reason"] = "manager_walked_away"
+        await self.bot.db.execute(
+            "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
+            (_safe_meta_json(meta), now, int(offer_id)),
+        )
+        msg = "You walked away from this bot transfer negotiation."
         try:
             if not interaction.response.is_done():
-                await interaction.response.defer(ephemeral=True)
+                await interaction.response.edit_message(content=msg, embed=None, view=None)
+            else:
+                await interaction.edit_original_response(content=msg, embed=None, view=None)
+        except Exception:
+            await self._reply_ephemeral(interaction, msg)
 
-            offer = await self.get_offer(modal.offer_id)
+    async def handle_bot_fee_counter_submit(
+        self,
+        interaction: discord.Interaction = None,
+        modal: BotFeeCounterModal = None,
+        *,
+        reply_message: discord.Message | None = None,
+        raw_msg: str | None = None,
+        offer: dict[str, Any] | None = None,
+    ):
+        try:
+            if interaction is not None and not interaction.response.is_done():
+                try:
+                    await interaction.response.defer(ephemeral=False)
+                except Exception:
+                    pass
+
+            async def _send(content: str, *, wait=True):
+                content = str(content or "")[:3900]
+                try:
+                    if reply_message is not None:
+                        return await reply_message.reply(content=content, mention_author=False)
+                    if interaction is not None:
+                        return await interaction.followup.send(content=content, ephemeral=False, wait=wait)
+                except Exception:
+                    logger.exception("fee counter send failed")
+                return None
+
+            if offer is None and modal is not None:
+                offer = await self.get_offer(int(modal.offer_id))
             if not offer:
-                await interaction.followup.send(embed=error_embed("Not Found", "This negotiation is no longer available."), ephemeral=True)
+                await _send("This negotiation is no longer available.")
                 return
-            if interaction.user.id != int(offer.get("buying_user_id") or 0):
-                await interaction.followup.send(embed=error_embed("Not Allowed", "Only the buying manager can submit a higher offer."), ephemeral=True)
+            buying_uid = int(offer.get("buying_user_id") or 0)
+            sender_uid = int(reply_message.author.id) if reply_message is not None else (int(interaction.user.id) if interaction is not None else 0)
+            if sender_uid != buying_uid:
+                await _send("Only the buying manager can submit a higher offer.")
                 return
             if str(offer.get("kind") or "") != "bot_offer":
-                await interaction.followup.send(embed=error_embed("Invalid Offer", "This action is only available for bot transfer fee negotiations."), ephemeral=True)
+                await _send("This action is only available for bot transfer fee negotiations.")
                 return
             if str(offer.get("stage") or "") == "contract" or str(offer.get("status") or "") in ("agreed", "completed", "cancelled", "expired"):
-                await interaction.followup.send(embed=error_embed("Inactive", "This fee negotiation is no longer active."), ephemeral=True)
+                await _send("This fee negotiation is no longer active.")
                 return
 
-            raw_msg = str(modal.fee.value or "").strip()
+            if raw_msg is None:
+                raw_msg = str(getattr(modal, "fee", None).value if modal is not None else "").strip()
+            raw_msg = str(raw_msg or "").strip()
             meta_early = {}
             try:
                 meta_early = json.loads(offer.get("meta_json") or "{}")
@@ -509,6 +577,24 @@ class TransfersCog(commands.Cog):
             fee_was_explicit = bool(explicit_fee and explicit_fee > 0)
             new_fee = int(explicit_fee) if fee_was_explicit else (prev_fee if prev_fee > 0 else 0)
 
+            # Manager walkaway/end intent (reply-based flow)
+            try:
+                from services.llm_service import LLMService as _LLMService
+                _manager_ended = bool(_LLMService._detect_manager_end_intent(raw_msg))
+            except Exception:
+                _manager_ended = False
+            if _manager_ended and not (fee_was_explicit and new_fee > prev_fee):
+                meta_end = dict(meta_early) if isinstance(meta_early, dict) else {}
+                meta_end.pop("pending_reply_message_id", None)
+                meta_end["ended_reason"] = "manager_walked_away"
+                now_end = utc_now_iso()
+                await self.bot.db.execute(
+                    "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
+                    (_safe_meta_json(meta_end), now_end, int(offer.get("id"))),
+                )
+                await _send("Negotiation ended. You walked away from this bot transfer negotiation.")
+                return
+
             season_id = str(offer.get("season_id") or "")
             season = await self.bot.season_service.get_season(season_id) if season_id else None
             season_year = int((season or {}).get("season_year") or 2026)
@@ -521,7 +607,7 @@ class TransfersCog(commands.Cog):
             # bot transfer limit guard
             used = await self.market.get_bot_transfer_count(season_id, buying_team_id) if season_id else 0
             if used >= 2:
-                await interaction.followup.send(embed=error_embed("Bot Transfer Limit Reached", f"**{buying_team_name}** has used {used}/2 bot transfers this season."), ephemeral=True)
+                await _send(f"**{buying_team_name}** has used {used}/2 bot transfers this season. You hit max bot transfers available.")
                 return
 
             player = await self.market.find_player_in_team(selling_team_id, str(offer.get("player_name") or ""), season_year)
@@ -533,7 +619,7 @@ class TransfersCog(commands.Cog):
                 )
                 player = dict(row) if row else None
             if not player:
-                await interaction.followup.send(embed=error_embed("Player Not Found", "Could not load this player for re-evaluation. Please start a new `/botnego`."), ephemeral=True)
+                await _send("Could not load this player for re-evaluation. Please start a new `/botnego`.")
                 return
 
             player = await self._enrich_player_for_llm(player, season_year=season_year)
@@ -551,7 +637,7 @@ class TransfersCog(commands.Cog):
 
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
-                await interaction.followup.send(embed=error_embed("LLM Required", "Bot fee negotiation is configured to use LLM only, but the LLM is not enabled on this bot."), ephemeral=True)
+                await _send("Bot fee negotiation requires LLM, but the LLM is not enabled. Set `LLM_API_KEY` on the host and restart the bot.")
                 return
 
             meta = {}
@@ -600,7 +686,7 @@ class TransfersCog(commands.Cog):
                 logger.exception("LLM fee negotiation failed (botnego counter) offer_id=%s", offer.get("id"))
 
             if not isinstance(decision, dict):
-                await interaction.followup.send(embed=error_embed("LLM Negotiation Failed", f"I couldn't get a valid LLM negotiation decision right now. Please retry. ({str(last_err or getattr(llm, 'last_error', None) or 'unknown')[:160]})"), ephemeral=True)
+                await _send(f"I couldn't get a valid LLM negotiation decision right now. Please retry. ({str(last_err or getattr(llm, 'last_error', None) or 'unknown')[:160]})")
                 return
 
             _fee_ratio = float(new_fee) / max(1, int(val.min_accept_fee or val.market_value or 1))
@@ -653,8 +739,22 @@ class TransfersCog(commands.Cog):
                     "UPDATE transfer_offers SET fee=?, status='rejected', stage='club_offer', pressure=?, meta_json=?, updated_at=? WHERE id=?",
                     (int(new_fee), int(_fee_pressure), _safe_meta_json(meta), now, int(offer.get("id"))),
                 )
-                view = BotFeeCounterView(self, int(offer.get("id")))
-                await interaction.followup.send(embed=error_embed("Offer Rejected", llm_fee_msg[:3900]), view=view, ephemeral=True)
+                club_walked_away = bool(decision.get("walked_away")) and not fee_too_low
+                if club_walked_away:
+                    meta.pop("pending_reply_message_id", None)
+                    meta["ended_reason"] = "club_walked_away"
+                    await self.bot.db.execute(
+                        "UPDATE transfer_offers SET status='cancelled', stage='ended', fee=?, pressure=?, meta_json=?, updated_at=? WHERE id=?",
+                        (int(new_fee), int(_fee_pressure), _safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
+                    )
+                    await _send(llm_fee_msg[:3900])
+                    return
+
+                prompt = f"{llm_fee_msg[:3500]}\n\nReply to this message with a higher fee offer, or type `walk away` to end negotiations."
+                sent = await _send(prompt)
+                if getattr(sent, "id", None):
+                    meta["pending_reply_message_id"] = int(sent.id)
+                    await self.bot.db.execute("UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?", (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))))
                 return
 
             # Accepted - proceed to contract negotiation
@@ -707,32 +807,41 @@ class TransfersCog(commands.Cog):
             contract_opening = _clean_llm_user_text(contract_opening) if contract_opening else None
             if not contract_opening:
                 _oe = last_open_err or getattr(llm, "last_error", None) or "empty_opening"
-                await interaction.followup.send(
-                    embed=error_embed("LLM Negotiation Failed", f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})"),
-                    ephemeral=True,
-                )
+                await _send(f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})")
                 return
 
             contract_meta["history"] = [{"role": "assistant", "content": contract_opening[:3000]}]
-            await self.bot.db.execute(
-                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
-                (json.dumps(contract_meta), now, int(offer.get("id"))),
-            )
-
             parts = []
             if llm_fee_msg:
                 parts.append(llm_fee_msg)
                 parts.append(f"**Fee agreed:** {fmt_money(new_fee)}")
             parts.append(contract_opening)
-            parts.append("Submit your contract offer using the button below.")
+            parts.append("Reply to this message with your contract offer (wage, role, signing bonus, years).")
             accept_desc = "\n\n".join(parts)
-            embed = success_embed("Offer Accepted — Contract Negotiation", accept_desc[:3900])
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            sent = await _send(accept_desc)
+            if getattr(sent, "id", None):
+                contract_meta["pending_reply_message_id"] = int(sent.id)
+            await self.bot.db.execute(
+                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
+                (_safe_meta_json(contract_meta), now, int(offer.get("id"))),
+            )
 
-        except Exception:
-            logger.exception("handle_bot_fee_counter_submit failed offer_id=%s", getattr(modal, "offer_id", None))
+        except Exception as e:
+            _oid = 0
             try:
-                await interaction.followup.send(embed=error_embed("Negotiation Error", "I couldn't process that higher offer. Please try again."), ephemeral=True)
+                _oid = int(offer.get("id") or 0) if isinstance(offer, dict) else int(getattr(modal, "offer_id", 0) or 0)
+            except Exception:
+                _oid = 0
+            logger.exception("handle_bot_fee_counter_submit failed offer_id=%s", _oid)
+            try:
+                msg = "I couldn't process that reply right now. Please try again."
+                if reply_message is not None:
+                    await reply_message.reply(content=msg, mention_author=False)
+                elif interaction is not None:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(content=msg, ephemeral=False)
+                    else:
+                        await interaction.followup.send(content=msg, ephemeral=False)
             except Exception:
                 pass
 
@@ -853,18 +962,18 @@ class TransfersCog(commands.Cog):
     @app_commands.describe(team_name="Bot team name (must be unclaimed)", player_name="Player name in that team", fee="Transfer fee (e.g. 25000000 or 25M)")
     @app_commands.choices(league=LEAGUE_CHOICES)
     async def botoffer(self, interaction: discord.Interaction, team_name: str, player_name: str, fee: str, league: app_commands.Choice[str] | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             league_key = league.value if league else None
             buying_team, season = await self._resolve_buying_team_and_season(interaction, league_key)
             if not buying_team:
-                await interaction.followup.send(embed=error_embed("No Claimed Team", "You must claim a team first with `/claim` to make bot offers."), ephemeral=True)
+                await interaction.followup.send(content="You must claim a team first with `/claim` to make bot offers.", ephemeral=False)
                 return
             if not season:
                 _sid = buying_team.get("season_id")
                 season = buying_team.get("_season") or (await self.bot.season_service.get_season(str(_sid)) if _sid else None)
             if not season:
-                await interaction.followup.send(embed=error_embed("No Active Season", "No active season found. Create one with `/season create`."), ephemeral=True)
+                await interaction.followup.send(content="No active season found. Create one with `/season create`.", ephemeral=False)
                 return
             season_id = str(season.get("id"))
             season_year = int(season.get("season_year") or 2026)
@@ -876,7 +985,7 @@ class TransfersCog(commands.Cog):
             if not selling_team:
                 selling_team, selling_season = await self._find_season_team_by_name_any(interaction.guild_id, team_name, prefer_season_id=season_id, league_key=league_key)
             if not selling_team:
-                await interaction.followup.send(embed=error_embed("Team Not Found", f"Could not find team `{team_name}`. Check the team name and try again."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find team `{team_name}`. Check the team name and try again.", ephemeral=False)
                 return
             if selling_season:
                 selling_sid = str(selling_season.get("id"))
@@ -893,26 +1002,26 @@ class TransfersCog(commands.Cog):
             selling_team_id = int(selling_team.get("team_api_id"))
             selling_team_name = str(selling_team.get("team_name"))
             if selling_team.get("manager_user_id") is not None:
-                await interaction.followup.send(embed=error_embed("Not A Bot Team", f"**{selling_team_name}** is claimed by a manager. `/botnego` is only for unclaimed bot teams. Use `/askaboutplayer` or `/contractneg`."), ephemeral=True)
+                await interaction.followup.send(content=f"**{selling_team_name}** is claimed by a manager. `/botnego` is only for unclaimed bot teams. Use `/askaboutplayer` or `/contractneg`.", ephemeral=False)
                 return
             if selling_team_id == buying_team_id:
-                await interaction.followup.send(embed=error_embed("Invalid Target", "You cannot make an offer to your own team."), ephemeral=True)
+                await interaction.followup.send(content="You cannot make an offer to your own team.", ephemeral=False)
                 return
 
             # bot transfer limit
             used = await self.market.get_bot_transfer_count(season_id, buying_team_id)
             if used >= 2:
-                await interaction.followup.send(embed=error_embed("Bot Transfer Limit Reached", f"**{buying_team_name}** has used {used}/2 bot transfers this season. You hit max bot transfers available."), ephemeral=True)
+                await interaction.followup.send(content=f"**{buying_team_name}** has used {used}/2 bot transfers this season. You hit max bot transfers available.", ephemeral=False)
                 return
 
             player = await self.market.find_player_in_team(selling_team_id, player_name, season_year)
             if not player:
-                await interaction.followup.send(embed=error_embed("Player Not Found", f"Could not find `{player_name}` in **{selling_team_name}**."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find `{player_name}` in **{selling_team_name}**.", ephemeral=False)
                 return
 
             offer_fee = self._parse_int_money(fee)
             if offer_fee is None or offer_fee <= 0:
-                await interaction.followup.send(embed=error_embed("Invalid Fee", "Enter a valid fee like `25000000`, `25M`, or `€25M`."), ephemeral=True)
+                await interaction.followup.send(content="Enter a valid fee like `25000000`, `25M`, or `€25M`.", ephemeral=False)
                 return
 
             player = await self._enrich_player_for_llm(player, season_year=season_year)
@@ -922,11 +1031,8 @@ class TransfersCog(commands.Cog):
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Required",
-                        "Bot fee negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
-                    ),
-                    ephemeral=True,
+                    content="Bot fee negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
+                    ephemeral=False,
                 )
                 return
 
@@ -1002,11 +1108,8 @@ class TransfersCog(commands.Cog):
                 last_err = last_err or getattr(llm, "last_error", None) or "empty_or_invalid_decision"
                 logger.warning("LLM fee negotiation failed after all fallbacks (botnego) player=%s err=%s", player.get("name"), last_err)
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Negotiation Failed",
-                        f"I couldn't get a valid LLM negotiation decision right now. Please retry your offer. ({str(last_err)[:160]})",
-                    ),
-                    ephemeral=True,
+                    content=f"I couldn't get a valid LLM negotiation decision right now. Please retry your offer. ({str(last_err)[:160]})",
+                    ephemeral=False,
                 )
                 return
 
@@ -1068,12 +1171,11 @@ class TransfersCog(commands.Cog):
                     (season_id, interaction.guild_id, interaction.channel_id, "bot_offer", status, interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, int(player.get("api_id")), str(player.get("name")), int(offer_fee), json.dumps({"valuation": val.__dict__, "decision": decision, "fee_pressure": _fee_pressure, "min_accept_fee": min_accept_fee, "fee_round": 1, "fee_history": botnego_fee_history[-20:], "last_fee_offer": int(offer_fee)}), now, now),
                 )
                 rej_offer_id = int(getattr(rej_cur, "lastrowid", 0) or 0)
-                rej_view = BotFeeCounterView(self, rej_offer_id) if rej_offer_id > 0 else None
-                await interaction.followup.send(
-                    embed=error_embed("Offer Rejected", llm_fee_msg[:3900]),
-                    view=rej_view,
-                    ephemeral=True,
-                )
+                prompt = f"{llm_fee_msg[:3500]}\n\nReply to this message with a higher fee offer, or type `walk away` to end negotiations."
+                sent = await interaction.followup.send(content=prompt[:3900], ephemeral=False, wait=True)
+                if rej_offer_id > 0 and getattr(sent, "id", None):
+                    rej_meta["pending_reply_message_id"] = int(sent.id)
+                    await self.bot.db.execute("UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?", (_safe_meta_json(rej_meta), utc_now_iso(), rej_offer_id))
                 return
 
             decision["accept"] = True
@@ -1152,50 +1254,73 @@ class TransfersCog(commands.Cog):
             if not contract_opening:
                 _oe = last_open_err or getattr(llm, "last_error", None) or "empty_opening"
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Negotiation Failed",
-                        f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})",
-                    ),
-                    ephemeral=True,
+                    content=f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})",
+                    ephemeral=False,
                 )
                 return
 
             # Seed conversation history for contract stage
             contract_meta["history"] = [{"role": "assistant", "content": contract_opening[:3000]}]
-            await self.bot.db.execute(
-                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
-                (json.dumps(contract_meta), utc_now_iso(), int(offer_id)),
-            )
-
             parts = []
             if llm_fee_msg:
                 parts.append(llm_fee_msg)
                 parts.append(f"**Fee agreed:** {fmt_money(offer_fee)}")
             parts.append(contract_opening)
-            parts.append("Submit your contract offer using the button below.")
+            parts.append("Reply to this message with your contract offer (wage, role, signing bonus, years).")
             accept_desc = "\n\n".join(parts)
-            embed = success_embed("Offer Accepted — Contract Negotiation", accept_desc[:3900])
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            sent = await interaction.followup.send(content=accept_desc[:3900], ephemeral=False, wait=True)
+            if getattr(sent, "id", None):
+                contract_meta["pending_reply_message_id"] = int(sent.id)
+            await self.bot.db.execute(
+                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
+                (_safe_meta_json(contract_meta), utc_now_iso(), int(offer_id)),
+            )
         except Exception:
             logger.exception("botnego command failed")
             try:
-                await interaction.followup.send(embed=error_embed("Command Failed", "I couldn't complete that bot offer. Please try again - if it keeps failing, check the team/player names and fee format."), ephemeral=True)
+                await interaction.followup.send(content="I couldn't complete that bot offer. Please try again - if it keeps failing, check the team/player names and fee format.", ephemeral=False)
             except Exception:
                 pass
 
-    async def handle_contract_modal_submit(self, interaction: discord.Interaction, modal: ContractOfferModal):
+    async def handle_contract_modal_submit(
+        self,
+        interaction: discord.Interaction = None,
+        modal: ContractOfferModal = None,
+        *,
+        reply_message: discord.Message | None = None,
+        raw_msg: str | None = None,
+        offer: dict[str, Any] | None = None,
+    ):
         try:
-            if not interaction.response.is_done():
-                await interaction.response.defer(ephemeral=True)
-            offer = await self.get_offer(modal.offer_id)
+            if interaction is not None and not interaction.response.is_done():
+                try:
+                    await interaction.response.defer(ephemeral=False)
+                except Exception:
+                    pass
+
+            async def _send(content: str, *, wait=True):
+                content = str(content or "")[:3900]
+                try:
+                    if reply_message is not None:
+                        return await reply_message.reply(content=content, mention_author=False)
+                    if interaction is not None:
+                        return await interaction.followup.send(content=content, ephemeral=False, wait=wait)
+                except Exception:
+                    logger.exception("contract send failed")
+                return None
+
+            if offer is None and modal is not None:
+                offer = await self.get_offer(int(modal.offer_id))
             if not offer:
-                await interaction.followup.send(embed=error_embed("Not Found", "Negotiation not found."), ephemeral=True)
+                await _send("Negotiation not found.")
                 return
-            if interaction.user.id != int(offer.get("buying_user_id") or 0):
-                await interaction.followup.send(embed=error_embed("Not Allowed", "Only the buying manager can submit this offer."), ephemeral=True)
+            buying_uid = int(offer.get("buying_user_id") or 0)
+            sender_uid = int(reply_message.author.id) if reply_message is not None else (int(interaction.user.id) if interaction is not None else 0)
+            if sender_uid != buying_uid:
+                await _send("Only the buying manager can submit this offer.")
                 return
             if offer.get("status") not in ("negotiating", "accepted", "countered"):
-                await interaction.followup.send(embed=error_embed("Inactive", "This negotiation is no longer active."), ephemeral=True)
+                await _send("This negotiation is no longer active.")
                 return
 
             meta = {}
@@ -1206,7 +1331,9 @@ class TransfersCog(commands.Cog):
             demand = meta.get("demand") or {}
             valuation = meta.get("valuation") or {}
 
-            raw_msg = str(getattr(modal, "offer", None).value if getattr(modal, "offer", None) else "").strip()
+            if raw_msg is None:
+                raw_msg = str(getattr(modal, "offer", None).value if getattr(modal, "offer", None) else "").strip()
+            raw_msg = str(raw_msg or "").strip()
             # NLU-first canonical parse (shared across contract flows)
             parsed = self.market.parse_contract_reply(raw_msg) if raw_msg else {}
             wage = parsed.get("wage")
@@ -1350,11 +1477,8 @@ class TransfersCog(commands.Cog):
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Required",
-                        "Contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
-                    ),
-                    ephemeral=True,
+                    content="Contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
+                    ephemeral=False,
                 )
                 return
 
@@ -1427,11 +1551,8 @@ class TransfersCog(commands.Cog):
                 last_err = last_err or getattr(llm, "last_error", None) or "empty_or_invalid_decision"
                 logger.warning("LLM contract negotiation failed after all fallbacks offer_id=%s err=%s", offer.get("id"), last_err)
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Negotiation Failed",
-                        f"I couldn't get a valid LLM negotiation decision right now. Please retry your offer. ({str(last_err)[:160]})",
-                    ),
-                    ephemeral=True,
+                    content=f"I couldn't get a valid LLM negotiation decision right now. Please retry your offer. ({str(last_err)[:160]})",
+                    ephemeral=False,
                 )
                 return
 
@@ -1568,26 +1689,22 @@ class TransfersCog(commands.Cog):
 
             if result.get("manager_ended"):
                 meta["ended_reason"] = "manager_ended"
+                meta.pop("pending_reply_message_id", None)
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
                     (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                 )
-                await interaction.followup.send(embed=info_embed(
-                    "Negotiation Ended",
-                    result["message"]
-                ), ephemeral=True)
+                await _send(str(result.get("message") or "Negotiation ended."))
                 return
 
             if result.get("walked_away"):
                 meta["ended_reason"] = "pressure_walkaway"
+                meta.pop("pending_reply_message_id", None)
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
                     (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                 )
-                await interaction.followup.send(embed=error_embed(
-                    "Negotiation Ended",
-                    result["message"]
-                ), ephemeral=True)
+                await _send(str(result.get("message") or "Negotiation ended."))
                 return
 
             if result.get("accepted"):
@@ -1613,10 +1730,9 @@ class TransfersCog(commands.Cog):
                     room = 3900 - len(tail)
                     if len(base_msg) > room:
                         base_msg = base_msg[: max(0, room - 3)].rstrip() + "..."
-                    await interaction.followup.send(embed=success_embed(
-                        "Contract Agreed — Transfer Completed",
-                        (base_msg + tail)[:3900]
-                    ), ephemeral=True)
+                    meta.pop("pending_reply_message_id", None)
+                    await self.bot.db.execute("UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?", (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))))
+                    await _send((base_msg + tail)[:3900])
                 else:
                     meta["finalization_error"] = fin.get("reason")
                     await self.bot.db.execute(
@@ -1631,10 +1747,9 @@ class TransfersCog(commands.Cog):
                     room = 3900 - len(tail)
                     if len(base_msg) > room:
                         base_msg = base_msg[: max(0, room - 3)].rstrip() + "..."
-                    await interaction.followup.send(embed=error_embed(
-                        "Contract Agreed — Finalization Pending",
-                        (base_msg + tail)[:3900]
-                    ), ephemeral=True)
+                    meta.pop("pending_reply_message_id", None)
+                    await self.bot.db.execute("UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?", (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))))
+                    await _send((base_msg + tail)[:3900])
                 return
 
             # counter
@@ -1652,7 +1767,7 @@ class TransfersCog(commands.Cog):
                     f"\n\n**Your offer:** {fmt_money(wage)}/wk • {role} • {years} yrs • Signing bonus {fmt_money(bonus)}\n"
                     f"**Counter-demand:** {fmt_money(counter.get('wage'))}/wk • {counter.get('role')} • {counter.get('contract_years')} yrs • Signing bonus {fmt_money(counter.get('signing_bonus'))}\n"
                     f"Round: {round_no}{_bar_part}\n"
-                    "Submit a revised offer or pull out. Lowballing or stalling will raise pressure."
+                    "Reply to this message with your revised offer, or type `pull out` to end negotiations."
                 )
             base_msg = str(result.get("message") or "")
             room = 3900 - len(counter_line)
@@ -1660,25 +1775,30 @@ class TransfersCog(commands.Cog):
                 base_msg = base_msg[:500]
             elif len(base_msg) > room:
                 base_msg = base_msg[: max(0, room - 3)].rstrip() + "..."
-            await interaction.followup.send(embed=info_embed(
-                "Contract Counter-Offer",
-                (base_msg + counter_line)[:3900]
-            ), view=view, ephemeral=True)
+            sent = await _send((base_msg + counter_line)[:3900])
+            if getattr(sent, "id", None):
+                meta["pending_reply_message_id"] = int(sent.id)
+                await self.bot.db.execute("UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?", (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))))
 
         except Exception as e:
-            logger.exception("handle_contract_modal_submit failed offer_id=%s", getattr(modal, "offer_id", None))
+            _oid = 0
+            try:
+                _oid = int(offer.get("id") or 0) if isinstance(offer, dict) else int(getattr(modal, "offer_id", 0) or 0)
+            except Exception:
+                _oid = 0
+            logger.exception("handle_contract_modal_submit failed offer_id=%s", _oid)
             try:
                 err_detail = f"{type(e).__name__}: {str(e)[:220]}"
-                err_embed = error_embed(
-                    "Negotiation Error",
-                    f"I couldn't process that reply right now. Please try again.\n\n`{err_detail}`",
-                )
-                if not interaction.response.is_done():
-                    await interaction.response.send_message(embed=err_embed, ephemeral=True)
-                else:
-                    await interaction.followup.send(embed=err_embed, ephemeral=True)
+                msg = f"I couldn't process that reply right now. Please try again.\n\n`{err_detail}`"
+                if reply_message is not None:
+                    await reply_message.reply(content=msg[:3900], mention_author=False)
+                elif interaction is not None:
+                    if not interaction.response.is_done():
+                        await interaction.response.send_message(content=msg[:3900], ephemeral=False)
+                    else:
+                        await interaction.followup.send(content=msg[:3900], ephemeral=False)
             except Exception:
-                logger.exception("Failed to send negotiation error followup offer_id=%s", getattr(modal, "offer_id", None))
+                logger.exception("Failed to send negotiation error followup offer_id=%s", _oid)
 
     async def _finalize_agreed_offer(self, offer: dict[str, Any], contract: dict[str, Any]) -> dict[str, Any]:
         season_id = offer.get("season_id")
@@ -1815,7 +1935,7 @@ class TransfersCog(commands.Cog):
                 # try any active season as fallback for selling team lookup
                 season = await self.bot.season_service.get_active_season(interaction.guild_id, league_key=league_key)
             if not season:
-                await interaction.followup.send(embed=error_embed("No Active Season", "No active season found. Create one with `/season create`."), ephemeral=True)
+                await interaction.followup.send(content="No active season found. Create one with `/season create`.", ephemeral=True)
                 return
             season_id = str(season.get("id"))
             season_year = int(season.get("season_year") or 2026)
@@ -1827,7 +1947,7 @@ class TransfersCog(commands.Cog):
             if not selling_team:
                 selling_team, selling_season = await self._find_season_team_by_name_any(interaction.guild_id, team_name, prefer_season_id=season_id, league_key=league_key)
             if not selling_team:
-                await interaction.followup.send(embed=error_embed("Team Not Found", f"Could not find team `{team_name}`. Check the team name and try again."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find team `{team_name}`. Check the team name and try again.", ephemeral=True)
                 return
             # If found an unclaimed copy, look for a claimed copy in other seasons
             if selling_team.get("manager_user_id") is None:
@@ -1855,15 +1975,15 @@ class TransfersCog(commands.Cog):
             selling_team_id = int(selling_team.get("team_api_id"))
             seller_manager_id = selling_team.get("manager_user_id")
             if seller_manager_id is None:
-                await interaction.followup.send(embed=error_embed("Bot Team", f"**{selling_team_name}** is an unclaimed bot team. Use `/botnego` for bot teams."), ephemeral=True)
+                await interaction.followup.send(content=f"**{selling_team_name}** is an unclaimed bot team. Use `/botnego` for bot teams.", ephemeral=True)
                 return
             if buying_team_id and selling_team_id == buying_team_id:
-                await interaction.followup.send(embed=error_embed("Invalid Target", "You cannot enquire about your own team."), ephemeral=True)
+                await interaction.followup.send(content="You cannot enquire about your own team.", ephemeral=True)
                 return
 
             player = await self.market.find_player_in_team(selling_team_id, player_name, season_year)
             if not player:
-                await interaction.followup.send(embed=error_embed("Player Not Found", f"Could not find `{player_name}` in **{selling_team_name}**."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find `{player_name}` in **{selling_team_name}**.", ephemeral=True)
                 return
 
             now = utc_now_iso()
@@ -1905,38 +2025,29 @@ class TransfersCog(commands.Cog):
                 except Exception:
                     logger.exception("Failed to store askaboutplayer message_id offer_id=%s", offer_id)
                 await interaction.followup.send(
-                    embed=success_embed(
-                        "Enquiry Sent (DM)",
-                        f"Your enquiry about **{player.get('name')}** ({selling_team_name}) was sent privately to the club manager's DMs. "
+                    content=f"Your enquiry about **{player.get('name')}** ({selling_team_name}) was sent privately to the club manager's DMs. "
                         f"They can respond with **For Sale / Not For Sale** buttons.\n\n"
-                        f"You'll receive a DM when they respond."
-                    ),
+                        f"You'll receive a DM when they respond.",
                     ephemeral=True,
                 )
             elif dm_failed:
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "DM Delivery Failed",
-                        f"I couldn't DM **{selling_team_name}**'s manager because their DMs are disabled or unavailable.\n\n"
+                    content=f"I couldn't DM **{selling_team_name}**'s manager because their DMs are disabled or unavailable.\n\n"
                         f"Your enquiry for **{player.get('name')}** was recorded (ID: {offer_id}), but it was **not** delivered publicly to avoid exposing negotiations. "
-                        f"Please ask them to enable DMs from server members/bots, or contact them directly to check their availability."
-                    ),
+                        f"Please ask them to enable DMs from server members/bots, or contact them directly to check their availability.",
                     ephemeral=True,
                 )
             else:
                 logger.error("askaboutplayer could not deliver message offer_id=%s err=%s", offer_id, send_err)
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "Enquiry Not Delivered",
-                        f"Your enquiry for **{player.get('name')}** ({selling_team_name}) was created (ID: {offer_id}), but I couldn't deliver it to the manager's DMs right now. "
-                        f"No public message was sent. Please try again shortly."
-                    ),
+                    content=f"Your enquiry for **{player.get('name')}** ({selling_team_name}) was created (ID: {offer_id}), but I couldn't deliver it to the manager's DMs right now. "
+                        f"No public message was sent. Please try again shortly.",
                     ephemeral=True,
                 )
         except Exception:
             logger.exception("askaboutplayer command failed")
             try:
-                await interaction.followup.send(embed=error_embed("Command Failed", "I couldn't complete that enquiry. Please try again - if it keeps failing, check the team/player names."), ephemeral=True)
+                await interaction.followup.send(content="I couldn't complete that enquiry. Please try again - if it keeps failing, check the team/player names.", ephemeral=False)
             except Exception:
                 pass
 
@@ -2029,18 +2140,18 @@ class TransfersCog(commands.Cog):
     @app_commands.describe(player_name="Player name", fee="Transfer fee offer (e.g. 20M)", selling_club="Club that owns the player", league="League (optional)")
     @app_commands.choices(league=LEAGUE_CHOICES)
     async def contractnego(self, interaction: discord.Interaction, player_name: str, fee: str, selling_club: str, league: app_commands.Choice[str] | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             league_key = league.value if league else None
             buying_team, season = await self._resolve_buying_team_and_season(interaction, league_key)
             if not buying_team:
-                await interaction.followup.send(embed=error_embed("No Claimed Team", "Claim a team first with `/claim`."), ephemeral=True)
+                await interaction.followup.send(content="Claim a team first with `/claim`.", ephemeral=False)
                 return
             if not season:
                 _sid = buying_team.get("season_id")
                 season = buying_team.get("_season") or (await self.bot.season_service.get_season(str(_sid)) if _sid else None)
             if not season:
-                await interaction.followup.send(embed=error_embed("No Active Season", "No active season found."), ephemeral=True)
+                await interaction.followup.send(content="No active season found.", ephemeral=False)
                 return
             season_id = str(season.get("id"))
             season_year = int(season.get("season_year") or 2026)
@@ -2052,7 +2163,7 @@ class TransfersCog(commands.Cog):
             if not selling_team:
                 selling_team, selling_season = await self._find_season_team_by_name_any(interaction.guild_id, selling_club, prefer_season_id=season_id, league_key=league_key)
             if not selling_team:
-                await interaction.followup.send(embed=error_embed("Team Not Found", f"Could not find selling club `{selling_club}`. Check the name and try again."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find selling club `{selling_club}`. Check the name and try again.", ephemeral=False)
                 return
             # If found an unclaimed copy, look for a claimed copy in other seasons
             if selling_team.get("manager_user_id") is None:
@@ -2079,17 +2190,17 @@ class TransfersCog(commands.Cog):
             selling_team_id = int(selling_team.get("team_api_id"))
             selling_team_name = str(selling_team.get("team_name"))
             if selling_team_id == buying_team_id:
-                await interaction.followup.send(embed=error_embed("Invalid Target", "You cannot negotiate with your own club."), ephemeral=True)
+                await interaction.followup.send(content="You cannot negotiate with your own club.", ephemeral=False)
                 return
 
             player = await self.market.find_player_in_team(selling_team_id, player_name, season_year)
             if not player:
-                await interaction.followup.send(embed=error_embed("Player Not Found", f"Could not find `{player_name}` in **{selling_team_name}**."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find `{player_name}` in **{selling_team_name}**.", ephemeral=False)
                 return
 
             offer_fee = self._parse_int_money(fee)
             if offer_fee is None or offer_fee <= 0:
-                await interaction.followup.send(embed=error_embed("Invalid Fee", "Enter a valid fee (e.g. 20M)."), ephemeral=True)
+                await interaction.followup.send(content="Enter a valid fee (e.g. 20M).", ephemeral=False)
                 return
 
             # If selling team is bot/unclaimed, bot manager evaluates the fee realistically.
@@ -2099,17 +2210,14 @@ class TransfersCog(commands.Cog):
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Required",
-                        "Contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
-                    ),
-                    ephemeral=True,
+                    content="Contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
+                    ephemeral=False,
                 )
                 return
             if is_bot:
                 used = await self.market.get_bot_transfer_count(season_id, buying_team_id)
                 if used >= 2:
-                    await interaction.followup.send(embed=error_embed("Bot Transfer Limit Reached", f"**{buying_team_name}** has used {used}/2 bot transfers this season. You hit max bot transfers available."), ephemeral=True)
+                    await interaction.followup.send(content=f"**{buying_team_name}** has used {used}/2 bot transfers this season. You hit max bot transfers available.", ephemeral=False)
                     return
             player = await self._enrich_player_for_llm(player, season_year=season_year)
             val = self.market.value_player(player)
@@ -2147,8 +2255,8 @@ class TransfersCog(commands.Cog):
                     (season_id, interaction.guild_id, interaction.channel_id, "contract_nego", "rejected", interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, selling_team.get("manager_user_id"), int(player.get("api_id")), str(player.get("name")), int(offer_fee), json.dumps({"valuation": val.__dict__, "decision": decision, "selling_is_bot": is_bot, "min_accept_fee": min_accept_fee}), now, now),
                 )
                 await interaction.followup.send(
-                    embed=error_embed("Offer Rejected", str(decision.get("reason") or "Offer below minimum acceptable fee.")[:3900]),
-                    ephemeral=True,
+                    content=str(decision.get("reason") or "Offer below minimum acceptable fee.")[:3900],
+                    ephemeral=False,
                 )
                 return
 
@@ -2190,7 +2298,7 @@ class TransfersCog(commands.Cog):
                     f"**{selling_team_name}** response for **{player.get('name')}** ({int(player.get('overall') or 0)} OVR, {int(player.get('potential') or 0)} POT):\n\n{_reason_clean}\n\n"
                     f"Your offer: {fmt_money(offer_fee)} • Valuation: {fmt_money(val.market_value)}"
                 )
-                await interaction.followup.send(embed=error_embed("Club Offer Rejected", reason_text), ephemeral=True)
+                await interaction.followup.send(content=reason_text[:3900], ephemeral=False)
                 return
 
             demand = self.market.contract_demand(val, player)
@@ -2254,21 +2362,13 @@ class TransfersCog(commands.Cog):
             if not contract_opening:
                 _oe = last_open_err or getattr(llm, "last_error", None) or "empty_opening"
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Negotiation Failed",
-                        f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})",
-                    ),
-                    ephemeral=True,
+                    content=f"I couldn't generate the contract opening message right now. Please try again. ({str(_oe)[:160]})",
+                    ephemeral=False,
                 )
                 return
 
             # Seed conversation history for contract stage
             contract_meta["history"] = [{"role": "assistant", "content": contract_opening[:3000]}]
-            await self.bot.db.execute(
-                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
-                (json.dumps(contract_meta), utc_now_iso(), int(offer_id)),
-            )
-
             parts = []
             if llm_fee_msg:
                 parts.append(llm_fee_msg)
@@ -2276,14 +2376,19 @@ class TransfersCog(commands.Cog):
             elif decision.get("manager_agreed"):
                 parts.append(f"Fee agreed: **{fmt_money(offer_fee)}** for **{p.get('name')}** ({int(p.get('overall') or 0)} OVR / {int(p.get('potential') or 0)} POT).")
             parts.append(contract_opening)
-            parts.append("Submit your contract offer using the button below.")
+            parts.append("Reply to this message with your contract offer (wage, role, signing bonus, years).")
             accept_desc = "\n\n".join(parts)
-            embed = success_embed("Fee Accepted — Contract Negotiation", accept_desc[:3900])
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
+            sent = await interaction.followup.send(content=accept_desc[:3900], ephemeral=False, wait=True)
+            if getattr(sent, "id", None):
+                contract_meta["pending_reply_message_id"] = int(sent.id)
+            await self.bot.db.execute(
+                "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
+                (_safe_meta_json(contract_meta), utc_now_iso(), int(offer_id)),
+            )
         except Exception:
             logger.exception("contractneg command failed")
             try:
-                await interaction.followup.send(embed=error_embed("Command Failed", "I couldn't start that contract negotiation. Please try again - if it keeps failing, check the player/club/fee details."), ephemeral=True)
+                await interaction.followup.send(content="I couldn't start that contract negotiation. Please try again - if it keeps failing, check the player/club/fee details.", ephemeral=False)
             except Exception:
                 pass
 
@@ -2292,18 +2397,18 @@ class TransfersCog(commands.Cog):
     @app_commands.describe(player_name="Free agent name to negotiate with", league="Your league (optional)")
     @app_commands.choices(league=LEAGUE_CHOICES)
     async def freeagentcontract(self, interaction: discord.Interaction, player_name: str, league: app_commands.Choice[str] | None = None):
-        await interaction.response.defer(ephemeral=True)
+        await interaction.response.defer(ephemeral=False)
         try:
             league_key = league.value if league else None
             buying_team, season = await self._resolve_buying_team_and_season(interaction, league_key)
             if not buying_team:
-                await interaction.followup.send(embed=error_embed("No Claimed Team", "Claim a team first with `/claim`."), ephemeral=True)
+                await interaction.followup.send(content="Claim a team first with `/claim`.", ephemeral=False)
                 return
             if not season:
                 _sid = buying_team.get("season_id")
                 season = buying_team.get("_season") or (await self.bot.season_service.get_season(str(_sid)) if _sid else None)
             if not season:
-                await interaction.followup.send(embed=error_embed("No Active Season", "No active season found for your claim. You need an active season to sign a free agent."), ephemeral=True)
+                await interaction.followup.send(content="No active season found for your claim. You need an active season to sign a free agent.", ephemeral=False)
                 return
 
             season_id = str(season.get("id"))
@@ -2324,26 +2429,23 @@ class TransfersCog(commands.Cog):
                     ap = dict(any_player)
                     if int(ap.get("team_api_id") or 0) != free_team_id:
                         await interaction.followup.send(
-                            embed=error_embed("Not A Free Agent", f"**{ap.get('name') or player_name}** is not currently a free agent. Use `/transfer` or negotiation commands for signed players."),
-                            ephemeral=True,
+                            content=f"**{ap.get('name') or player_name}** is not currently a free agent. Use `/transfer` or negotiation commands for signed players.",
+                            ephemeral=False,
                         )
                         return
-                await interaction.followup.send(embed=error_embed("Free Agent Not Found", f"Could not find a free agent matching `{player_name}`. Use `/freeagents` to browse available free agents."), ephemeral=True)
+                await interaction.followup.send(content=f"Could not find a free agent matching `{player_name}`. Use `/freeagents` to browse available free agents.", ephemeral=False)
                 return
 
             # Ensure player is still a free agent
             if int(player.get("team_api_id") or 0) != free_team_id:
-                await interaction.followup.send(embed=error_embed("Not A Free Agent", f"**{player.get('name')}** is not currently a free agent."), ephemeral=True)
+                await interaction.followup.send(content=f"**{player.get('name')}** is not currently a free agent.", ephemeral=False)
                 return
 
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Required",
-                        "Free agent contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
-                    ),
-                    ephemeral=True,
+                    content="Free agent contract negotiation is configured to use LLM only, but the LLM is not enabled on this bot. Set `LLM_API_KEY` on the host and restart the bot.",
+                    ephemeral=False,
                 )
                 return
 
@@ -2399,11 +2501,8 @@ class TransfersCog(commands.Cog):
                     (utc_now_iso(), int(offer_id)),
                 )
                 await interaction.followup.send(
-                    embed=error_embed(
-                        "LLM Negotiation Failed",
-                        f"I couldn't get a valid LLM opening message right now. Please try the command again. ({str(last_err)[:160]})",
-                    ),
-                    ephemeral=True,
+                    content=f"I couldn't get a valid LLM opening message right now. Please try the command again. ({str(last_err)[:160]})",
+                    ephemeral=False,
                 )
                 return
 
@@ -2413,7 +2512,7 @@ class TransfersCog(commands.Cog):
                     "UPDATE transfer_offers SET status='cancelled', stage='ended', updated_at=? WHERE id=?",
                     (utc_now_iso(), int(offer_id)),
                 )
-                await interaction.followup.send(embed=error_embed("LLM Negotiation Failed", "I couldn't get a valid negotiation opening message. Please try again."), ephemeral=True)
+                await interaction.followup.send(content="I couldn't get a valid negotiation opening message. Please try again.", ephemeral=False)
                 return
 
             # Seed conversation history with the opening message
@@ -2422,25 +2521,21 @@ class TransfersCog(commands.Cog):
                 hist = []
             hist.append({"role": "assistant", "content": opening_msg[:3000]})
             meta["history"] = hist[-20:]
+            accept_desc = (
+                f"{opening_msg}\n\n"
+                f"Only <@{interaction.user.id}> may negotiate this deal. Reply to this message with your contract offer (wage, role, signing bonus, years)."
+            )
+            sent = await interaction.followup.send(content=accept_desc[:3900], ephemeral=False, wait=True)
+            if getattr(sent, "id", None):
+                meta["pending_reply_message_id"] = int(sent.id)
             await self.bot.db.execute(
                 "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
                 (_safe_meta_json(meta), utc_now_iso(), int(offer_id)),
             )
-
-            view = ContractNegView(self, int(offer_id))
-            p = player
-            embed = success_embed(
-                "Free Agent Contract Negotiation",
-                (
-                    f"{opening_msg}\n\n"
-                    f"Only <@{interaction.user.id}> may negotiate this deal. Submit your contract offer using the button below."
-                )[:3900],
-            )
-            await interaction.followup.send(embed=embed, view=view, ephemeral=True)
         except Exception:
             logger.exception("agentcontract command failed")
             try:
-                await interaction.followup.send(embed=error_embed("Command Failed", "I couldn't start that free-agent negotiation. Please try again - if it keeps failing, check the player name."), ephemeral=True)
+                await interaction.followup.send(content="I couldn't start that free-agent negotiation. Please try again - if it keeps failing, check the player name.", ephemeral=False)
             except Exception:
                 pass
 
