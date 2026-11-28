@@ -1041,11 +1041,12 @@ class LLMService:
             r"\b(?:accept|agree(?:d)? to) (?:the|your|this) (?:offer|terms|deal|proposal)\b",
             r"\b(?:terms? (?:are )?agreed|agreed on (?:the )?terms|agreed terms)\b",
             r"\b(we(?:'ve| have)?\s+agree(?:d)?|i(?:'ve| have)?\s+agree(?:d)?)\b",
+            r"\b(?:deal|it'?s a deal|that'?s a deal|done deal|you got a deal|we got a deal)\b",
         ]
         if any(re.search(p, t) for p in accept_patterns):
             # Avoid false positives like "if you accept..." "would you accept..."
-            if re.search(r"\b(if|would you|could you|can you|will you|please|unless)\b", t):
-                if re.search(r"\b(we accept|i accept|we(?:'re| are) happy to accept|deal done|we have a deal|let'?s do it|shake on it)\b", t):
+            if re.search(r"\b(if|would you|could you|can you|will you|please|unless|is (?:that|this|it) a deal|what'?s the deal)\b", t) or t.endswith("?"):
+                if re.search(r"\b(we accept|i accept|we(?:'re| are) happy to accept|deal done|we have a deal|let'?s do it|shake on it|it'?s a deal|that'?s a deal|done deal)\b", t):
                     return True
                 return False
             return True
@@ -1249,6 +1250,8 @@ class LLMService:
         round_no: int = 1,
         previous_pressure: int = 0,
         max_pressure: int = 10,
+        user_message: str | None = None,
+        history: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any] | None:
         """LLM-driven fee negotiation decision (prompt #1 persona). Returns validated dict or None."""
         if not self.enabled:
@@ -1285,15 +1288,24 @@ class LLMService:
             "previous_pressure_bar": bar_hint,
             "round_no": int(round_no),
         }
+        current_user_msg = str(user_message or "").strip()
         user_content = (
             "NEGOTIATION CONTEXT (JSON data for reference; reply in natural language, not JSON):\n"
             + json.dumps(context, ensure_ascii=False)
+            + "\n\nMANAGER MESSAGE:\n"
+            + (current_user_msg if current_user_msg else f"(Manager offered {self._money(offer_fee)})")
         )
 
-        msgs = [
-            {"role": "system", "content": persona},
-            {"role": "user", "content": user_content},
-        ]
+        msgs: list[dict[str, str]] = [{"role": "system", "content": persona}]
+        if isinstance(history, list):
+            for h in history[-8:]:
+                if not isinstance(h, dict):
+                    continue
+                role = str(h.get("role") or "").strip().lower()
+                content = str(h.get("content") or "").strip()
+                if role in ("user", "assistant") and content:
+                    msgs.append({"role": role, "content": content[:1500]})
+        msgs.append({"role": "user", "content": user_content})
 
         raw_reply = await self.chat(msgs, temperature=0.7, max_tokens=1000)
         _le = str(self.last_error or "").lower()
@@ -1316,14 +1328,9 @@ class LLMService:
 
         low = msg.lower()
         walked_away = bool(self._detect_walkaway_intent(msg))
-        # Acceptance signals
-        accepted = bool(re.search(r"\b(accept|accepted|deal|agreement reached|we have a deal|happy to accept)\b", low))
-        # Avoid false positives
-        if re.search(r"\b(can'?t accept|cannot accept|won'?t accept|not accept|unable to accept|reject|decline|refuse)\b", low):
-            # but allow explicit "we accept" strong form
-            if not re.search(r"\b(we accept|i accept|we(?:'re| are) happy to accept|we have a deal)\b", low):
-                accepted = False
-        if re.search(r"\b(reject|decline|refuse|not acceptable|too low|insufficient|unacceptable)\b", low) and not re.search(r"\b(we accept|we have a deal)\b", low):
+        # Acceptance/rejection signals from agent (selling club manager) message
+        accepted = bool(self._detect_acceptance_intent(msg))
+        if re.search(r"\b(reject|decline|refuse|not acceptable|too low|insufficient|unacceptable)\b", low) and not self._detect_acceptance_intent(msg):
             accepted = False
 
         if pressure >= int(max_pressure):

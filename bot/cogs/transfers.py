@@ -110,13 +110,13 @@ class BotFeeCounterView(discord.ui.View):
         return  # handled by on_interaction
 
 
-class BotFeeCounterModal(discord.ui.Modal, title="Submit Higher Transfer Offer"):
+class BotFeeCounterModal(discord.ui.Modal, title="Bot Fee Negotiation"):
     fee = discord.ui.TextInput(
-        label="New transfer fee",
-        style=discord.TextStyle.short,
+        label="Your message / offer",
+        style=discord.TextStyle.paragraph,
         required=True,
-        max_length=32,
-        placeholder="e.g. 25000000, 25M, or €25M",
+        max_length=300,
+        placeholder="e.g. 25M, deal, I'll offer €30M, can you lower it?",
     )
 
     def __init__(self, cog: "TransfersCog", offer_id: int):
@@ -480,10 +480,24 @@ class TransfersCog(commands.Cog):
                 await interaction.followup.send(embed=error_embed("Inactive", "This fee negotiation is no longer active."), ephemeral=True)
                 return
 
-            new_fee = self._parse_int_money(str(modal.fee.value or ""))
-            if new_fee is None or new_fee <= 0:
-                await interaction.followup.send(embed=error_embed("Invalid Fee", "Enter a valid fee like `25000000`, `25M`, or `€25M`."), ephemeral=True)
-                return
+            raw_msg = str(modal.fee.value or "").strip()
+            meta_early = {}
+            try:
+                meta_early = json.loads(offer.get("meta_json") or "{}")
+            except Exception:
+                meta_early = {}
+            prev_fee = int(offer.get("fee") or meta_early.get("offer_fee") or meta_early.get("asking_fee") or 0)
+
+            # Extract fee from NL if present; otherwise keep previous fee as context.
+            explicit_fee = self._parse_int_money(raw_msg)
+            if explicit_fee is None or explicit_fee <= 0:
+                for _m in re.finditer(r"([€£$]?\s*\d[\d,.]*\s*(?:[kmb]|million|mil|thousand|billion|bn)?)", raw_msg, re.I):
+                    _v = money_to_int(str(_m.group(1) or ""))
+                    if _v is not None and _v >= 1000:
+                        explicit_fee = int(_v)
+                        break
+            fee_was_explicit = bool(explicit_fee and explicit_fee > 0)
+            new_fee = int(explicit_fee) if fee_was_explicit else (prev_fee if prev_fee > 0 else 0)
 
             season_id = str(offer.get("season_id") or "")
             season = await self.bot.season_service.get_season(season_id) if season_id else None
@@ -514,6 +528,17 @@ class TransfersCog(commands.Cog):
 
             player = await self._enrich_player_for_llm(player, season_year=season_year)
             val = self.market.value_player(player)
+            if new_fee <= 0:
+                new_fee = int(getattr(val, "asking_fee", 0) or getattr(val, "fair_fee", 0) or prev_fee or 0)
+            # If manager's message is an acceptance/deal with no explicit new fee, treat as accepting asking price.
+            if not fee_was_explicit:
+                try:
+                    from services.llm_service import LLMService as _LLMService
+                    if _LLMService._detect_acceptance_intent(raw_msg):
+                        new_fee = int(getattr(val, "asking_fee", 0) or getattr(val, "fair_fee", 0) or new_fee or prev_fee or 0)
+                except Exception:
+                    pass
+
             llm = getattr(self.bot, "llm_service", None)
             if not (llm and getattr(llm, "enabled", False)):
                 await interaction.followup.send(embed=error_embed("LLM Required", "Bot fee negotiation is configured to use LLM only, but the LLM is not enabled on this bot."), ephemeral=True)
@@ -528,6 +553,7 @@ class TransfersCog(commands.Cog):
             prev_round = int(meta.get("fee_round") or meta.get("round") or 1)
             round_no = prev_round + 1
             prev_pressure = int(meta.get("fee_pressure") or offer.get("pressure") or 0)
+            fee_history = list(meta.get("fee_history") or [])
 
             decision = None
             last_err = None
@@ -541,6 +567,8 @@ class TransfersCog(commands.Cog):
                     round_no=round_no,
                     previous_pressure=prev_pressure,
                     max_pressure=10,
+                    user_message=raw_msg,
+                    history=fee_history,
                 )
                 if isinstance(llm_decision, dict) and str(llm_decision.get("message") or "").strip():
                     decision = {
@@ -600,12 +628,16 @@ class TransfersCog(commands.Cog):
                 if not llm_fee_msg:
                     llm_fee_msg = f"{_fee_bar}\n\n**{selling_team_name}** rejected the offer for **{player.get('name')}**."
 
+                fee_history.append({"role": "user", "content": raw_msg[:1500]})
+                fee_history.append({"role": "assistant", "content": str(decision.get("reason") or llm_fee_msg or "")[:1500]})
                 meta.update({
                     "valuation": val.__dict__,
                     "decision": decision,
                     "fee_pressure": _fee_pressure,
                     "min_accept_fee": min_accept_fee,
                     "fee_round": round_no,
+                    "fee_history": fee_history[-20:],
+                    "last_fee_offer": int(new_fee),
                 })
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET fee=?, status='rejected', stage='club_offer', pressure=?, meta_json=?, updated_at=? WHERE id=?",
@@ -621,6 +653,9 @@ class TransfersCog(commands.Cog):
             decision["forced_proceed_to_contract"] = False
             llm_fee_msg = _clean_llm_user_text(decision.get("reason") or "") or None
 
+            fee_history.append({"role": "user", "content": raw_msg[:1500]})
+            fee_history.append({"role": "assistant", "content": str(decision.get("reason") or llm_fee_msg or "")[:1500]})
+
             demand = self.market.contract_demand(val, player)
             contract_meta = {
                 "valuation": val.__dict__,
@@ -630,6 +665,8 @@ class TransfersCog(commands.Cog):
                 "pressure": 0,
                 "fee_pressure": _fee_pressure,
                 "fee_round": round_no,
+                "fee_history": fee_history[-20:],
+                "last_fee_offer": int(new_fee),
             }
             await self.bot.db.execute(
                 "UPDATE transfer_offers SET fee=?, status='negotiating', stage='contract', pressure=?, meta_json=?, updated_at=? WHERE id=?",
@@ -884,6 +921,7 @@ class TransfersCog(commands.Cog):
                 return
 
             last_err = None
+            botnego_fee_history: list[dict[str, str]] = []
             for _attempt in range(1):
                 try:
                     llm_decision = await llm.negotiate_fee(
@@ -895,6 +933,8 @@ class TransfersCog(commands.Cog):
                         round_no=1,
                         previous_pressure=0,
                         max_pressure=10,
+                        user_message=f"I offer {fmt_money(int(offer_fee))} for {player.get('name')}.",
+                        history=botnego_fee_history,
                     )
                     if isinstance(llm_decision, dict) and str(llm_decision.get("message") or "").strip():
                         decision = {
@@ -928,6 +968,8 @@ class TransfersCog(commands.Cog):
                         round_no=1,
                         previous_pressure=0,
                         max_pressure=10,
+                        user_message=f"I offer {fmt_money(int(offer_fee))} for {player.get('name')}.",
+                        history=botnego_fee_history,
                     )
                     if isinstance(llm_decision, dict) and str(llm_decision.get("message") or "").strip():
                         decision = {
@@ -957,6 +999,10 @@ class TransfersCog(commands.Cog):
                     ephemeral=True,
                 )
                 return
+
+            _botnego_user_msg = f"I offer {fmt_money(int(offer_fee))} for {player.get('name')}."
+            botnego_fee_history.append({"role": "user", "content": _botnego_user_msg[:1500]})
+            botnego_fee_history.append({"role": "assistant", "content": str(decision.get("reason") or "")[:1500]})
 
             _fee_ratio = float(offer_fee) / max(1, int(val.min_accept_fee or val.market_value or 1))
             if "pressure" in decision:
@@ -1009,7 +1055,7 @@ class TransfersCog(commands.Cog):
                 rej_cur = await self.bot.db.execute(
                     """INSERT INTO transfer_offers(season_id,guild_id,channel_id,kind,status,buying_user_id,buying_team_api_id,buying_team_name,selling_team_api_id,selling_team_name,selling_manager_user_id,player_api_id,player_name,fee,stage,round,pressure,meta_json,created_at,updated_at)
                        VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?, 'club_offer',0,0,?, ?,?)""",
-                    (season_id, interaction.guild_id, interaction.channel_id, "bot_offer", status, interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, int(player.get("api_id")), str(player.get("name")), int(offer_fee), json.dumps({"valuation": val.__dict__, "decision": decision, "fee_pressure": _fee_pressure, "min_accept_fee": min_accept_fee, "fee_round": 1}), now, now),
+                    (season_id, interaction.guild_id, interaction.channel_id, "bot_offer", status, interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, int(player.get("api_id")), str(player.get("name")), int(offer_fee), json.dumps({"valuation": val.__dict__, "decision": decision, "fee_pressure": _fee_pressure, "min_accept_fee": min_accept_fee, "fee_round": 1, "fee_history": botnego_fee_history[-20:], "last_fee_offer": int(offer_fee)}), now, now),
                 )
                 rej_offer_id = int(getattr(rej_cur, "lastrowid", 0) or 0)
                 rej_view = BotFeeCounterView(self, rej_offer_id) if rej_offer_id > 0 else None
@@ -1038,6 +1084,7 @@ class TransfersCog(commands.Cog):
             contract_meta = {
                 "valuation": val.__dict__, "decision": decision, "demand": demand,
                 "contract_round": 0, "pressure": 0, "fee_pressure": _fee_pressure,
+                "fee_history": botnego_fee_history[-20:], "last_fee_offer": int(offer_fee),
             }
             await self.bot.db.execute(
                 "UPDATE transfer_offers SET status='negotiating', stage='contract', meta_json=?, updated_at=? WHERE id=?",
