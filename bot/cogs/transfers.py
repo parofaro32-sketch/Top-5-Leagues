@@ -274,6 +274,16 @@ def _clean_llm_user_text(text: Any, *, max_len: int = 3900) -> str:
     return s
 
 
+def _safe_meta_json(meta: Any) -> str:
+    try:
+        return json.dumps(meta, ensure_ascii=False)
+    except Exception:
+        try:
+            return json.dumps(meta, ensure_ascii=False, default=str)
+        except Exception:
+            return "{}"
+
+
 class TransfersCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
@@ -641,7 +651,7 @@ class TransfersCog(commands.Cog):
                 })
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET fee=?, status='rejected', stage='club_offer', pressure=?, meta_json=?, updated_at=? WHERE id=?",
-                    (int(new_fee), int(_fee_pressure), json.dumps(meta), now, int(offer.get("id"))),
+                    (int(new_fee), int(_fee_pressure), _safe_meta_json(meta), now, int(offer.get("id"))),
                 )
                 view = BotFeeCounterView(self, int(offer.get("id")))
                 await interaction.followup.send(embed=error_embed("Offer Rejected", llm_fee_msg[:3900]), view=view, ephemeral=True)
@@ -1455,11 +1465,15 @@ class TransfersCog(commands.Cog):
                 sanitized = None
                 try:
                     if llm and hasattr(llm, "_sanitize_contract_counter"):
-                        sanitized = llm._sanitize_contract_counter(raw_counter, fallback=demand)
+                        _san = llm._sanitize_contract_counter(raw_counter, fallback=demand)
+                        if isinstance(_san, dict) and _san.get("wage") is not None:
+                            sanitized = dict(_san)
                         if sanitized is None and isinstance(raw_counter, dict):
                             merged = dict(demand or {})
                             merged.update({k: v for k, v in raw_counter.items() if v is not None})
-                            sanitized = llm._sanitize_contract_counter(merged, fallback=demand)
+                            _san = llm._sanitize_contract_counter(merged, fallback=demand)
+                            if isinstance(_san, dict) and _san.get("wage") is not None:
+                                sanitized = dict(_san)
                     if sanitized is None and isinstance(raw_counter, dict):
                         # minimal inline sanitize
                         _w = int(raw_counter.get("wage") or demand.get("wage") or 100000)
@@ -1469,14 +1483,34 @@ class TransfersCog(commands.Cog):
                         sanitized = {"wage": max(1000, _w), "role": _r, "signing_bonus": max(0, _b), "contract_years": max(1, min(5, _y))}
                 except Exception:
                     sanitized = None
-                if sanitized is None:
+                if not isinstance(sanitized, dict):
                     sanitized = {
                         "wage": int(demand.get("wage") or 100000),
                         "role": normalize_role(str(demand.get("role") or "Rotation")) or "Rotation",
                         "signing_bonus": int(demand.get("signing_bonus") or 0),
                         "contract_years": int(demand.get("contract_years") or 3),
                     }
-                result["counter"] = sanitized
+                def _sint(v, default=0):
+                    try:
+                        if isinstance(v, bool):
+                            return int(v)
+                        if isinstance(v, (int, float)):
+                            return int(v)
+                        if isinstance(v, str):
+                            vv = v.strip().replace(",", "")
+                            if vv.lstrip("-").isdigit():
+                                return int(vv)
+                        return int(default)
+                    except Exception:
+                        return int(default)
+                _dmd = demand if isinstance(demand, dict) else {}
+                _safe_counter = {
+                    "wage": max(1000, _sint(sanitized.get("wage"), _sint(_dmd.get("wage"), 100000))),
+                    "role": normalize_role(str(sanitized.get("role") or _dmd.get("role") or "Rotation")) or "Rotation",
+                    "signing_bonus": max(0, _sint(sanitized.get("signing_bonus"), _sint(_dmd.get("signing_bonus"), 0))),
+                    "contract_years": max(1, min(5, _sint(sanitized.get("contract_years"), _sint(_dmd.get("contract_years"), 3)))),
+                }
+                result["counter"] = _safe_counter
             result["pressure"] = pressure
             bar = negotiation_pressure_bar(pressure, 10)
             result["pressure_bar"] = bar
@@ -1536,7 +1570,7 @@ class TransfersCog(commands.Cog):
                 meta["ended_reason"] = "manager_ended"
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
-                    (json.dumps(meta), utc_now_iso(), int(offer.get("id"))),
+                    (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                 )
                 await interaction.followup.send(embed=info_embed(
                     "Negotiation Ended",
@@ -1548,7 +1582,7 @@ class TransfersCog(commands.Cog):
                 meta["ended_reason"] = "pressure_walkaway"
                 await self.bot.db.execute(
                     "UPDATE transfer_offers SET status='cancelled', stage='ended', meta_json=?, updated_at=? WHERE id=?",
-                    (json.dumps(meta), utc_now_iso(), int(offer.get("id"))),
+                    (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                 )
                 await interaction.followup.send(embed=error_embed(
                     "Negotiation Ended",
@@ -1571,7 +1605,7 @@ class TransfersCog(commands.Cog):
                     meta["finalized_transfer"] = fin.get("transfer")
                     await self.bot.db.execute(
                         "UPDATE transfer_offers SET status='agreed', stage='completed', meta_json=?, updated_at=? WHERE id=?",
-                        (json.dumps(meta), utc_now_iso(), int(offer.get("id"))),
+                        (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                     )
                     extra = fin.get("message", "")
                     base_msg = str(result.get("message") or "")
@@ -1587,7 +1621,7 @@ class TransfersCog(commands.Cog):
                     meta["finalization_error"] = fin.get("reason")
                     await self.bot.db.execute(
                         "UPDATE transfer_offers SET status='agreed_pending_finalization', stage='agreed_pending_finalization', meta_json=?, updated_at=? WHERE id=?",
-                        (json.dumps(meta), utc_now_iso(), int(offer.get("id"))),
+                        (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                     )
                     tail = (
                         f"\n\nThe contract is agreed, but the transfer could not be finalized automatically: {fin.get('reason','unknown')}."
@@ -1606,7 +1640,7 @@ class TransfersCog(commands.Cog):
             # counter
             await self.bot.db.execute(
                 "UPDATE transfer_offers SET status='countered', stage='contract', meta_json=?, updated_at=? WHERE id=?",
-                (json.dumps(meta), utc_now_iso(), int(offer.get("id"))),
+                (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
             )
             counter = result.get("counter") or {}
             view = ContractNegView(self, int(offer.get("id")))
@@ -1631,10 +1665,14 @@ class TransfersCog(commands.Cog):
                 (base_msg + counter_line)[:3900]
             ), view=view, ephemeral=True)
 
-        except Exception:
+        except Exception as e:
             logger.exception("handle_contract_modal_submit failed offer_id=%s", getattr(modal, "offer_id", None))
             try:
-                err_embed = error_embed("Negotiation Error", "I couldn't process that contract offer. Please try again with a clear offer like `200k/wk, important role, 2M signing bonus, 4 years`.")
+                err_detail = f"{type(e).__name__}: {str(e)[:220]}"
+                err_embed = error_embed(
+                    "Negotiation Error",
+                    f"I couldn't process that reply right now. Please try again.\n\n`{err_detail}`",
+                )
                 if not interaction.response.is_done():
                     await interaction.response.send_message(embed=err_embed, ephemeral=True)
                 else:
@@ -2328,7 +2366,7 @@ class TransfersCog(commands.Cog):
                     season_id, interaction.guild_id, interaction.channel_id, "free_agent_contract", "negotiating",
                     interaction.user.id, buying_team_id, buying_team_name, free_team_id, "Free Agents", None,
                     int(player.get("api_id")), str(player.get("name")), 0,
-                    json.dumps(meta), now, now,
+                    _safe_meta_json(meta), now, now,
                 ),
             )
             offer_id = cur.lastrowid
@@ -2386,7 +2424,7 @@ class TransfersCog(commands.Cog):
             meta["history"] = hist[-20:]
             await self.bot.db.execute(
                 "UPDATE transfer_offers SET meta_json=?, updated_at=? WHERE id=?",
-                (json.dumps(meta), utc_now_iso(), int(offer_id)),
+                (_safe_meta_json(meta), utc_now_iso(), int(offer_id)),
             )
 
             view = ContractNegView(self, int(offer_id))
