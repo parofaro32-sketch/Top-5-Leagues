@@ -540,6 +540,7 @@ class Database:
         for col, defn in [
             ("transfer_budget", "INTEGER NOT NULL DEFAULT 0"),
             ("wage_budget", "INTEGER NOT NULL DEFAULT 0"),
+            ("kit_selection", "INTEGER NOT NULL DEFAULT 1"),
         ]:
             try:
                 await self._ensure_column("season_teams", col, defn)
