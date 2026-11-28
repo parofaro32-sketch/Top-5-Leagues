@@ -47,6 +47,7 @@ class FootballBot(commands.Bot):
             "bot.cogs.transfers",
             "bot.cogs.press",
             "bot.cogs.apistatus",
+            "bot.cogs.botlogs",
         ):
             try:
                 await self.load_extension(ext)
