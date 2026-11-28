@@ -1109,7 +1109,8 @@ class LLMService:
         agent_walkaway = cls._detect_walkaway_intent(msg)
         agent_accepted = cls._detect_acceptance_intent(msg)
 
-        accepted = (bool(agent_accepted) or bool(manager_accepted)) and not manager_ended
+        # Only finalize when the manager explicitly agrees/accepts. Agent acceptance alone is not enough.
+        accepted = bool(manager_accepted) and not manager_ended
         walked_away = bool(agent_walkaway) and not accepted and not manager_ended
 
         if pressure >= int(max_pressure):
@@ -1621,6 +1622,8 @@ class LLMService:
             "accepted": bool(accepted),
             "walked_away": bool(walked_away),
             "manager_ended": bool(manager_ended),
+            "manager_accepted": bool(manager_accepted),
+            "agent_accepted": bool(agent_accepted),
             "pressure": int(pressure),
             "pressure_bar": bar,
             "counter": counter,

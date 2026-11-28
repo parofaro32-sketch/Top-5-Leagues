@@ -1580,6 +1580,17 @@ class TransfersCog(commands.Cog):
             if bool(result.get("accepted")):
                 result["walked_away"] = False
                 result["counter"] = None
+                # Critical guard: never finalize without explicit manager acceptance.
+                if not bool(result.get("manager_accepted")):
+                    logger.warning(
+                        "Blocked unilateral acceptance without manager_accepted offer_id=%s player=%s",
+                        offer.get("id"), offer.get("player_name"),
+                    )
+                    result["accepted"] = False
+                    result["agreed_terms"] = None
+                    # Keep negotiation alive with a counter.
+                    if not isinstance(result.get("counter"), dict):
+                        result["counter"] = dict(demand or {})
             # Ensure counter is sane when it's a counter offer
             if not result.get("accepted") and not result.get("walked_away"):
                 raw_counter = result.get("counter")
@@ -1650,6 +1661,19 @@ class TransfersCog(commands.Cog):
             meta["last_counter"] = result.get("counter")
             bar = result.get("pressure_bar") or negotiation_pressure_bar(pressure, 10)
 
+            logger.info(
+                "Contract decision offer_id=%s player=%s accepted=%s manager_accepted=%s agent_accepted=%s walked_away=%s manager_ended=%s pressure=%s round=%s",
+                offer.get("id"),
+                offer.get("player_name"),
+                bool(result.get("accepted")),
+                bool(result.get("manager_accepted")),
+                bool(result.get("agent_accepted")),
+                bool(result.get("walked_away")),
+                bool(result.get("manager_ended")),
+                int(result.get("pressure") or 0),
+                round_no,
+            )
+
             _walked = bool(result.get("walked_away"))
             _p_now = int(result.get("pressure") or pressure or 0)
             if _walked and _p_now < 10:
@@ -1717,6 +1741,10 @@ class TransfersCog(commands.Cog):
                         agreed[_k] = _fallback
                 meta["agreed_contract"] = agreed
                 # finalize transfer before marking completed
+                logger.info(
+                    "Contract accepted by manager; finalizing offer_id=%s player=%s agreed=%s",
+                    offer.get("id"), offer.get("player_name"), agreed,
+                )
                 fin = await self._finalize_agreed_offer(offer, agreed)
                 if fin.get("ok"):
                     meta["finalized_transfer"] = fin.get("transfer")
@@ -1724,6 +1752,7 @@ class TransfersCog(commands.Cog):
                         "UPDATE transfer_offers SET status='agreed', stage='completed', meta_json=?, updated_at=? WHERE id=?",
                         (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
                     )
+                    logger.info("Transfer finalized offer_id=%s player=%s", offer.get("id"), offer.get("player_name"))
                     extra = fin.get("message", "")
                     base_msg = str(result.get("message") or "")
                     tail = "\n\n" + extra
@@ -1735,6 +1764,10 @@ class TransfersCog(commands.Cog):
                     await _send((base_msg + tail)[:3900])
                 else:
                     meta["finalization_error"] = fin.get("reason")
+                    logger.warning(
+                        "Transfer finalization pending offer_id=%s player=%s reason=%s",
+                        offer.get("id"), offer.get("player_name"), fin.get("reason"),
+                    )
                     await self.bot.db.execute(
                         "UPDATE transfer_offers SET status='agreed_pending_finalization', stage='agreed_pending_finalization', meta_json=?, updated_at=? WHERE id=?",
                         (_safe_meta_json(meta), utc_now_iso(), int(offer.get("id"))),
