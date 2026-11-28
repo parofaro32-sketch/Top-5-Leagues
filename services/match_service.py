@@ -355,7 +355,8 @@ class MatchService:
                              home_tactics: dict[str, Any] | None = None, away_tactics: dict[str, Any] | None = None,
                              home_manager_id: int | None = None, away_manager_id: int | None = None,
                              home_custom_players: list[dict[str, Any]] | None = None, away_custom_players: list[dict[str, Any]] | None = None,
-                             season_id: str | None = None, fixture_id: int | None = None, league_key: str | None = None, competition_type: str = "friendly") -> ActiveMatchSession:
+                             season_id: str | None = None, fixture_id: int | None = None, league_key: str | None = None, competition_type: str = "friendly",
+                             matchday: int | None = None) -> ActiveMatchSession:
         import logging
         _log = logging.getLogger(__name__)
         rng = random.Random()
@@ -406,6 +407,7 @@ class MatchService:
                 home_tactics=htac, away_tactics=atac,
                 home_players=home_players, away_players=away_players,
                 llm_service=self.llm_service,
+                season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type,
             )
         else:
             engine = MatchEngine.initialize(
@@ -413,17 +415,28 @@ class MatchService:
                 home_team=ht, away_team=at, home_lineup=hl, away_lineup=al,
                 home_tactics=htac, away_tactics=atac,
                 home_players=home_players, away_players=away_players,
+                season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type,
             )
         session = ActiveMatchSession(state=engine.state, engine=engine, db=self.db, home_manager_id=home_manager_id, away_manager_id=away_manager_id)
         # Season/competition linkage
         session.state.season_id = season_id
         session.state.fixture_id = fixture_id
+        session.state.matchday = matchday
         session.state.league_key = league_key
         session.state.competition_type = competition_type or "friendly"
         # Submission / setup tracking
         sub = session.state.submission
         sub.setdefault("competition", "League" if competition_type == "league" else "Friendly")
         sub.setdefault("match_type", "League" if competition_type == "league" else "Friendly")
+        sub["match_mode"] = mode
+        sub["home_manager_id"] = home_manager_id
+        sub["away_manager_id"] = away_manager_id
+        if matchday is not None:
+            sub["matchday"] = matchday
+        if fixture_id is not None:
+            sub["fixture_id"] = fixture_id
+        sub["home_team_name"] = ht.name
+        sub["away_team_name"] = at.name
         sub.setdefault("stadium", home_team.get("venue_name") or home_team.get("venue") or f"{ht.name} Stadium")
         sub.setdefault("timeout_policy", "cancel")  # configurable: cancel | forfeit | admin
         sub.setdefault("home_lineup_submitted", not home_needs_human)
@@ -475,5 +488,18 @@ class MatchService:
         except Exception:
             logger.exception("MATCH_SERVICE failed to load participants match_id=%s", match_id)
         session = ActiveMatchSession(state=state, engine=engine, db=self.db, home_manager_id=home_manager_id, away_manager_id=away_manager_id)
+        # Keep submission context in sync for LLM engine / restart recovery
+        try:
+            sub = session.state.submission or {}
+            sub.setdefault("match_mode", session.state.mode)
+            sub["home_manager_id"] = home_manager_id
+            sub["away_manager_id"] = away_manager_id
+            if session.state.matchday is not None:
+                sub.setdefault("matchday", session.state.matchday)
+            sub.setdefault("home_team_name", session.state.home.team.name)
+            sub.setdefault("away_team_name", session.state.away.team.name)
+            session.state.submission = sub
+        except Exception:
+            pass
         self.sessions[match_id] = session
         return session

@@ -310,6 +310,7 @@ class MatchState:
     submission: dict[str, Any] = field(default_factory=dict)
     season_id: str | None = None
     fixture_id: int | None = None
+    matchday: int | None = None
     league_key: str | None = None
     competition_type: str = "friendly"
 
@@ -336,7 +337,7 @@ class MatchState:
                 "player_states": {k: v.to_dict() for k, v in self.player_states.items()},
                 "players_index": {k: v.to_dict() for k, v in self.players_index.items()}, "rng_seed": self.rng_seed,
                 "message_id": self.message_id, "public_stats": self.public_stats, "submission": self.submission,
-                "season_id": self.season_id, "fixture_id": self.fixture_id, "league_key": self.league_key, "competition_type": self.competition_type}
+                "season_id": self.season_id, "fixture_id": self.fixture_id, "matchday": self.matchday, "league_key": self.league_key, "competition_type": self.competition_type}
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "MatchState":
@@ -351,7 +352,7 @@ class MatchState:
                    players_index={k: Player.from_dict(v) for k, v in (d.get("players_index") or {}).items()}, rng_seed=int(d.get("rng_seed", 0)),
                    message_id=d.get("message_id"), public_stats=dict(d.get("public_stats") or {}),
                    submission=dict(d.get("submission") or {}),
-                   season_id=d.get("season_id"), fixture_id=d.get("fixture_id"), league_key=d.get("league_key"),
+                   season_id=d.get("season_id"), fixture_id=d.get("fixture_id"), matchday=(int(d["matchday"]) if d.get("matchday") is not None else None), league_key=d.get("league_key"),
                    competition_type=d.get("competition_type", "friendly"))
 
 

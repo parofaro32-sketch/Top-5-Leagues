@@ -78,7 +78,9 @@ class LLMMatchEngine:
                    home_team: Team, away_team: Team, home_lineup: Lineup, away_lineup: Lineup,
                    home_tactics: dict[str, Any] | None, away_tactics: dict[str, Any] | None,
                    home_players: list[Player], away_players: list[Player], seed: int | None = None,
-                   llm_service=None) -> "LLMMatchEngine":
+                   llm_service=None,
+                   season_id: str | None = None, fixture_id: int | None = None, matchday: int | None = None,
+                   league_key: str | None = None, competition_type: str = "friendly") -> "LLMMatchEngine":
         import random
         rng_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
         st = MatchState(
@@ -86,6 +88,7 @@ class LLMMatchEngine:
             home=TeamMatchState("home", home_team, home_lineup, json.loads(json.dumps(home_tactics or default_tactics()))),
             away=TeamMatchState("away", away_team, away_lineup, json.loads(json.dumps(away_tactics or default_tactics()))),
             status="setup", minute=0, phase="pre_kickoff", rng_seed=rng_seed,
+            season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type or "friendly",
         )
         eng = cls(st, llm_service=llm_service)
         for p in home_players:
@@ -231,13 +234,83 @@ class LLMMatchEngine:
         lines.append(json.dumps(tac, ensure_ascii=False))
         return "\n".join(lines)
 
+    def _mode_label(self) -> str:
+        mode = str(getattr(self.state, "mode", "") or "").strip().lower()
+        if mode == "manager_vs_manager":
+            return "Manager vs Manager"
+        if mode == "manager_vs_bot":
+            return "Manager vs Bot"
+        if mode == "bot_vs_bot":
+            return "Bot vs Bot"
+        return mode.replace("_", " ").title() or "Unknown"
+
     def _build_match_setup_message(self) -> str:
         home = self._build_lineup_block("home")
         away = self._build_lineup_block("away")
+        st = self.state
+        sub = st.submission or {}
+
+        home_name = st.home.team.name
+        away_name = st.away.team.name
+        mode = str(getattr(st, "mode", "") or "bot_vs_bot")
+        mode_label = self._mode_label()
+        competition = str(sub.get("competition") or sub.get("match_type") or st.competition_type or "Match").strip()
+        season_name = str(sub.get("season_name") or "").strip()
+        matchday = st.matchday if st.matchday is not None else sub.get("matchday")
+        fixture_id = st.fixture_id if st.fixture_id is not None else sub.get("fixture_id")
+
+        ctx_lines = [
+            "MATCH CONTEXT (authoritative - use these exact details):",
+            f"- Home Team: {home_name}",
+            f"- Away Team: {away_name}",
+            f"- Match Mode: {mode_label} ({mode})",
+            f"- Competition: {competition}",
+        ]
+        if season_name:
+            ctx_lines.append(f"- Season: {season_name}")
+        if matchday is not None and str(matchday).strip() != "":
+            ctx_lines.append(f"- Matchday: {matchday}")
+        if fixture_id is not None and str(fixture_id).strip() != "":
+            ctx_lines.append(f"- Fixture ID: {fixture_id}")
+        if st.season_id:
+            ctx_lines.append(f"- Season ID: {st.season_id}")
+
+        # Manager presence
+        home_mgr = sub.get("home_manager_id")
+        away_mgr = sub.get("away_manager_id")
+        if home_mgr is not None:
+            ctx_lines.append(f"- Home Manager: Human (<@{home_mgr}>)")
+        else:
+            ctx_lines.append("- Home Manager: AI/Bot")
+        if away_mgr is not None:
+            ctx_lines.append(f"- Away Manager: Human (<@{away_mgr}>)")
+        else:
+            ctx_lines.append("- Away Manager: AI/Bot")
+
+        if mode == "bot_vs_bot":
+            mode_instr = (
+                "This is a Bot vs Bot fixture. There are no human managers. "
+                "Simulate realistically according to the system prompt. "
+                "You must still STOP at each scheduled break and wait for instructions; the bot will send continuation instructions (including any AI tactical changes) before each next segment."
+            )
+        elif mode == "manager_vs_manager":
+            mode_instr = (
+                "This is a Manager vs Manager fixture. Both sides are human-managed. "
+                "You must STOP at each scheduled break and wait for instructions from both managers before continuing."
+            )
+        else:
+            mode_instr = (
+                "This is a Manager vs Bot fixture. One side is human-managed and the other is AI-controlled. "
+                "You must STOP at each scheduled break and wait for instructions; the bot will provide any AI-side decisions and relay human manager decisions."
+            )
+
         return (
-            "Both managers have submitted lineups and tactics. Begin the match simulation now.\n"
-            "Follow the system instructions exactly. Display starting lineups and kick off from 1' to 45', then stop at half-time break.\n\n"
-            f"=== HOME SIDE ===\n{home}\n\n=== AWAY SIDE ===\n{away}\n"
+            "Begin the match simulation now using the exact fixture context below.\n"
+            "Follow the system instructions exactly. Display starting lineups and kick off from 1' to 45', then stop at the first scheduled break.\n"
+            f"{mode_instr}\n\n"
+            + "\n".join(ctx_lines)
+            + "\n\n"
+            f"=== HOME SIDE ({home_name}) ===\n{home}\n\n=== AWAY SIDE ({away_name}) ===\n{away}\n"
         )
 
     async def _call_llm(self, user_message: str, *, temperature: float = 0.7, max_tokens: int = 3500) -> str | None:
@@ -633,35 +706,56 @@ class LLMMatchEngine:
         return None
 
     def _build_resume_message(self, br: str) -> str:
-        parts = [f"Break: {br}. Both managers have had a chance to respond."]
+        st = self.state
+        sub = st.submission or {}
+        home_name = st.home.team.name
+        away_name = st.away.team.name
+        mode = str(getattr(st, "mode", "") or "bot_vs_bot")
+        mode_label = self._mode_label()
+        competition = str(sub.get("competition") or sub.get("match_type") or st.competition_type or "Match").strip()
+        season_name = str(sub.get("season_name") or "").strip()
+        matchday = st.matchday if st.matchday is not None else sub.get("matchday")
+        fixture_id = st.fixture_id if st.fixture_id is not None else sub.get("fixture_id")
+
+        header = [
+            f"Match: {home_name} vs {away_name}",
+            f"Mode: {mode_label} ({mode})",
+            f"Competition: {competition}",
+        ]
+        if season_name:
+            header.append(f"Season: {season_name}")
+        if matchday is not None and str(matchday).strip() != "":
+            header.append(f"Matchday: {matchday}")
+        if fixture_id is not None and str(fixture_id).strip() != "":
+            header.append(f"Fixture ID: {fixture_id}")
+        header.append(f"Current score: {st.home.score}-{st.away.score}")
+        header.append(f"Break: {br}")
+
+        parts = ["\n".join(header)]
+        parts.append("")
+        parts.append("Break decisions / instructions are below. Apply any listed substitutions or tactical changes from this point onward. If no changes are listed for a side, keep that side unchanged.")
 
         # Collect break decisions recorded in submission/state
         for side in ("home", "away"):
-            team = self.state.team(side)
+            team = st.team(side)
             tname = team.team.name
-            changes = team.tactical_changes or []
-            subs = team.substitution_events or []
-            # recent changes this break
-            recent_tac = [c for c in changes if int(c.get("minute", -1)) >= self.state.minute - 5 or c.get("applied_at_break") == br or True][-3:]
-            recent_subs = [s for s in subs if int(s.get("minute", -1)) >= self.state.minute - 5 or True][-5:]
-            # better: use submission-stored break actions
             sub_key = f"{side}_break_actions_{br}"
-            actions = self.state.submission.get(sub_key) or {}
+            actions = sub.get(sub_key) or {}
+            parts.append(f"\nDecisions for {tname} ({side}):")
             if actions:
-                parts.append(f"\nManager decisions for {tname} ({side}):")
-                for s in actions.get("substitutions", []):
-                    parts.append(f"- Substitution: {s.get('off_name','?')} OFF, {s.get('on_name','?')} ON" + (f" ({s.get('reason')})" if s.get('reason') else ""))
+                subs_list = actions.get("substitutions") or []
                 tu = actions.get("tactics_updates") or {}
+                summ = actions.get("summary")
+                for s_item in subs_list:
+                    parts.append(f"- Substitution: {s_item.get('off_name','?')} OFF, {s_item.get('on_name','?')} ON" + (f" ({s_item.get('reason')})" if s_item.get('reason') else ""))
                 if tu:
                     parts.append(f"- Tactical updates: {json.dumps(tu, ensure_ascii=False)}")
-                summ = actions.get("summary")
                 if summ:
                     parts.append(f"- Manager note: {summ}")
-                if not actions.get("substitutions") and not tu and not summ:
-                    parts.append("- No changes. Keep current tactics.")
+                if not subs_list and not tu and not summ:
+                    parts.append("- No changes. Keep current tactics and lineup.")
             else:
-                # fallback: look at last actions
-                parts.append(f"\nManager decisions for {tname} ({side}): No changes submitted. Keep current tactics and lineup.")
+                parts.append("- No changes. Keep current tactics and lineup.")
 
         parts.append("\nContinue the simulation from the next phase according to the system prompt. Stop at the next scheduled break or full time as instructed.")
         return "\n".join(parts)

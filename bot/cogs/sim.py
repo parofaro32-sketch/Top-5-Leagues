@@ -1977,6 +1977,11 @@ class SimCog(commands.Cog):
                 await channel.send("▶️ **Both teams are ready.** Resuming match...")
             except Exception:
                 pass
+            # Small pacing pause so bot-vs-bot segments don't blur together instantly
+            try:
+                await asyncio.sleep(3)
+            except Exception:
+                pass
             return action_evs
 
         # Manager mode: show AI-side actions now (if any), then controls for humans
