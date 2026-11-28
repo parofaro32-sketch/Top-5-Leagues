@@ -24,9 +24,9 @@ class FootballBot(commands.Bot):
         self.settings = settings
         self.db = db
         self.football_data = FootballDataService(settings, db)
+        self.llm_service = LLMService(settings)
         self.match_service = MatchService(db, llm_service=self.llm_service)
         self.season_service = SeasonService(db)
-        self.llm_service = LLMService(settings)
 
     async def setup_hook(self) -> None:
         # Ensure data seeded
