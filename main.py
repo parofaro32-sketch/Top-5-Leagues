@@ -47,7 +47,9 @@ def _setup_logging(log_level: str) -> logging.Logger:
 
     sys.excepthook = _handle_exception
 
-    return logging.getLogger("football-bot")
+    logger = logging.getLogger("football-bot")
+    logger.info("Logging initialized (level=%s, file=%s)", logging.getLevelName(level), log_path)
+    return logger
 
 
 async def main() -> None:
