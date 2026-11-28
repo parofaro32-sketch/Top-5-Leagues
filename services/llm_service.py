@@ -1047,8 +1047,57 @@ class LLMService:
             # Avoid false positives like "if you accept..." "would you accept..."
             if re.search(r"\b(if|would you|could you|can you|will you|please|unless|is (?:that|this|it) a deal|what'?s the deal)\b", t) or t.endswith("?"):
                 if re.search(r"\b(we accept|i accept|we(?:'re| are) happy to accept|deal done|we have a deal|let'?s do it|shake on it|it'?s a deal|that'?s a deal|done deal)\b", t):
+                    # Even explicit deal phrases can be conditional: "if you make it 700k we have a deal"
+                    if LLMService._is_conditional_acceptance_proposal(t):
+                        return False
                     return True
                 return False
+            # Conditional proposal: "make the signing bonus 700k and we have a deal" = not an unconditional acceptance.
+            if LLMService._is_conditional_acceptance_proposal(t):
+                return False
+            return True
+        return False
+
+    @staticmethod
+    def _is_conditional_acceptance_proposal(text: str | None) -> bool:
+        """True when a deal/acceptance phrase is attached to a counter-proposal or condition."""
+        t = str(text or "").strip().lower()
+        if not t:
+            return False
+        has_deal_phrase = bool(re.search(
+            r"\b(we (?:have )?a deal|deal done|deal agreed|agreement reached|we accept|i accept|"
+            r"we(?:'re| are) happy to accept|accepted|let'?s do it|shake on it|"
+            r"it'?s a deal|that'?s a deal|done deal|you got a deal|we got a deal|"
+            r"agree(?:d)? to (?:the|your|this) (?:offer|terms|deal|proposal)|terms? (?:are )?agreed)\b",
+            t,
+        ))
+        if not has_deal_phrase:
+            return False
+        has_number = bool(re.search(r"\d", t))
+        has_term_word = bool(re.search(r"\b(signing bonus|bonus|wage|salary|pay|years?|contract|role|fee|terms?|season|week|weekly|clause)\b", t))
+        has_mod_verb = bool(re.search(
+            r"\b(make|change|set|adjust|lower|reduce|increase|raise|bump|drop|bring|switch|put|give|offer|add|cut|move|go)\b",
+            t,
+        ))
+        # "make the signing bonus 700k and we have a deal" / "give me 200k and it's a deal"
+        if has_mod_verb and (has_number or has_term_word):
+            return True
+        # "700k signing bonus and we have a deal" / "2 years, 150k/wk and deal"
+        if has_number and has_term_word:
+            # If the manager clearly accepted the terms as stated (no change requested), don't block.
+            clear_accept_lead = bool(re.search(r"^\s*(i |we )?(accept|agree|approved?|deal)\b", t))
+            if not clear_accept_lead:
+                # Deal phrase appears as a condition attached to proposed terms.
+                if re.search(
+                    r"\b(and|then|that way|in that case|if so|provided that)\b.{0,40}\b(deal|agree|accept|done|shake)\b",
+                    t,
+                ):
+                    return True
+                # Proposed terms before deal phrase in the same short message.
+                if re.search(r"\d.{0,60}\b(and|then)\b.{0,30}\b(we have a deal|it'?s a deal|that'?s a deal|deal done|done deal)\b", t):
+                    return True
+        # Explicit conditional framing with deal phrase.
+        if re.search(r"\b(if you|provided you|as long as|once you|when you)\b.{0,80}\b(deal|agree|accept)\b", t):
             return True
         return False
 

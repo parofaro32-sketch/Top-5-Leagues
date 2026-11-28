@@ -336,6 +336,8 @@ async def test_contract_modal_submit_accepts_and_finalizes_with_agreed_terms():
     bot.llm_service.negotiate_contract = AsyncMock(return_value={
         "accepted": True,
         "walked_away": False,
+        "manager_accepted": True,
+        "agent_accepted": True,
         "pressure": 1,
         "pressure_bar": "[Negotiation Pressure: █░░░░░░░░░ 10%]",
         "counter": None,
@@ -384,3 +386,16 @@ async def test_contract_modal_submit_accepts_and_finalizes_with_agreed_terms():
     assert agreed["role"] == "Important"
     assert agreed["signing_bonus"] == 250000
     assert agreed["contract_years"] == 3
+
+
+def test_detect_acceptance_intent_rejects_conditional_deal():
+    from services.llm_service import LLMService
+
+    assert LLMService._detect_acceptance_intent("make the signing bonus 700k and we have a deal") is False
+    assert LLMService._detect_acceptance_intent("if you make it 700k we have a deal") is False
+    assert LLMService._detect_acceptance_intent("700k signing bonus and we have a deal") is False
+    assert LLMService._detect_acceptance_intent("lower the wage to 150k and it's a deal") is False
+    # Genuine acceptances should still be detected
+    assert LLMService._detect_acceptance_intent("we have a deal") is True
+    assert LLMService._detect_acceptance_intent("I accept the offer") is True
+    assert LLMService._detect_acceptance_intent("deal done, let's sign") is True

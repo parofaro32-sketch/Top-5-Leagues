@@ -12,17 +12,18 @@ from db.database import Database
 
 
 def _setup_logging(log_level: str) -> logging.Logger:
-    level = getattr(logging, log_level, logging.INFO)
+    configured_level = getattr(logging, log_level, logging.INFO)
     fmt = logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s")
 
     root = logging.getLogger()
-    root.setLevel(level)
+    # Root at DEBUG so handlers can decide; console gets everything for live diagnosis.
+    root.setLevel(logging.DEBUG)
     logging.captureWarnings(True)
 
     # Avoid duplicate handlers on repeated setup/import edge cases.
     if not any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in root.handlers):
         console = logging.StreamHandler(sys.stdout)
-        console.setLevel(level)
+        console.setLevel(logging.DEBUG)
         console.setFormatter(fmt)
         root.addHandler(console)
 
@@ -35,9 +36,13 @@ def _setup_logging(log_level: str) -> logging.Logger:
             backupCount=3,
             encoding="utf-8",
         )
-        file_handler.setLevel(level)
+        file_handler.setLevel(logging.DEBUG)
         file_handler.setFormatter(fmt)
         root.addHandler(file_handler)
+
+    # Tame extremely noisy third-party debug loggers while keeping errors/warnings visible.
+    for noisy in ("discord.http", "discord.gateway", "discord.client", "aiosqlite"):
+        logging.getLogger(noisy).setLevel(max(configured_level, logging.INFO))
 
     def _handle_exception(exc_type, exc, tb):
         if issubclass(exc_type, KeyboardInterrupt):
@@ -48,7 +53,11 @@ def _setup_logging(log_level: str) -> logging.Logger:
     sys.excepthook = _handle_exception
 
     logger = logging.getLogger("football-bot")
-    logger.info("Logging initialized (level=%s, file=%s)", logging.getLevelName(level), log_path)
+    logger.info(
+        "Logging initialized (configured=%s, console=DEBUG, file=DEBUG, file_path=%s)",
+        logging.getLevelName(configured_level),
+        log_path,
+    )
     return logger
 
 
