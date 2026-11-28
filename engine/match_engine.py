@@ -57,13 +57,16 @@ class MatchEngine:
     def initialize(cls, *, match_id: str, guild_id: int | None, channel_id: int | None, mode: str,
                    home_team: Team, away_team: Team, home_lineup: Lineup, away_lineup: Lineup,
                    home_tactics: dict[str, Any] | None, away_tactics: dict[str, Any] | None,
-                   home_players: list[Player], away_players: list[Player], seed: int | None = None) -> "MatchEngine":
+                   home_players: list[Player], away_players: list[Player], seed: int | None = None,
+                   season_id: str | None = None, fixture_id: int | None = None, matchday: int | None = None,
+                   league_key: str | None = None, competition_type: str = "friendly") -> "MatchEngine":
         rng_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
         st = MatchState(
             id=match_id, guild_id=guild_id, channel_id=channel_id, mode=mode,  # type: ignore
             home=TeamMatchState("home", home_team, home_lineup, copy.deepcopy(home_tactics or default_tactics())),
             away=TeamMatchState("away", away_team, away_lineup, copy.deepcopy(away_tactics or default_tactics())),
             status="setup", minute=0, phase="pre_kickoff", rng_seed=rng_seed,
+            season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type or "friendly",
         )
         eng = cls(st)
         for p in home_players: st.players_index[st.player_key("home", p.api_id)] = p

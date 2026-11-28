@@ -344,6 +344,7 @@ class SeasonGroup(app_commands.Group):
                 home_team=home, away_team=away, home_squad=home_squad, away_squad=away_squad,
                 home_manager_id=hm_id, away_manager_id=am_id,
                 season_id=sid, fixture_id=int(fx["id"]), league_key=fx.get("league_key"), competition_type="league",
+                matchday=int(fx.get("matchday") or 0) or None,
             )
         except Exception as e:
             logger.exception("Failed to create season match session")
@@ -353,6 +354,15 @@ class SeasonGroup(app_commands.Group):
         await ss.mark_fixture_live(int(fx["id"]), session.state.id)
         session.state.submission["competition"] = LEAGUE_DISPLAY.get(fx.get("league_key"), "League")
         session.state.submission["match_type"] = "League"
+        session.state.submission["season_name"] = season.get("name")
+        session.state.submission["matchday"] = int(fx.get("matchday") or 0) or None
+        session.state.submission["fixture_id"] = int(fx.get("id"))
+        session.state.submission["fixture_home_team"] = fx.get("home_team_name") or home.get("name")
+        session.state.submission["fixture_away_team"] = fx.get("away_team_name") or away.get("name")
+        session.state.submission["home_manager_id"] = hm_id
+        session.state.submission["away_manager_id"] = am_id
+        session.state.submission["match_mode"] = mode
+        session.state.matchday = int(fx.get("matchday") or 0) or session.state.matchday
         await session.save()
 
         sim_cog = self.cog.bot.get_cog("SimCog")
