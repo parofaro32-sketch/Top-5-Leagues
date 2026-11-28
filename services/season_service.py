@@ -1790,14 +1790,60 @@ class SeasonService:
             pass
         return out
 
+    async def _get_claim_user_for_team(self, *, guild_id: int | None, league_key: str, team_api_id: int) -> int | None:
+        if not league_key or not team_api_id:
+            return None
+        row = await self.db.fetchone(
+            """SELECT user_id FROM team_claims
+               WHERE league_key=? AND team_api_id=? AND (guild_id IS ? OR guild_id IS NULL)
+               ORDER BY CASE WHEN COALESCE(guild_id,-1)=COALESCE(?,-1) THEN 0 ELSE 1 END, updated_at DESC
+               LIMIT 1""",
+            (str(league_key), int(team_api_id), guild_id, guild_id),
+        )
+        if not row:
+            return None
+        d = dict(row)
+        uid = d.get("user_id")
+        return int(uid) if uid is not None else None
+
     async def get_fixture_managers(self, season_id: str, fixture: dict[str, Any]) -> dict[str, int | None]:
-        """Return manager user IDs for home/away if claimed in this season."""
+        """Return manager user IDs for home/away if claimed in this season (falls back to team_claims)."""
         home_id = int(fixture.get("home_team_api_id") or 0)
         away_id = int(fixture.get("away_team_api_id") or 0)
         home_row = await self.get_season_team(season_id, home_id) if home_id else None
         away_row = await self.get_season_team(season_id, away_id) if away_id else None
         home_mgr = home_row.get("manager_user_id") if home_row else None
         away_mgr = away_row.get("manager_user_id") if away_row else None
+
+        # Fallback: team_claims (season-independent claims may not be synced into season_teams)
+        if (home_mgr is None or away_mgr is None):
+            season = await self.get_season(str(season_id))
+            guild_id = (season or {}).get("guild_id")
+            league_key = str((fixture.get("league_key") or (season or {}).get("league_key") or ""))
+            if home_mgr is None and home_id:
+                home_mgr = await self._get_claim_user_for_team(guild_id=guild_id, league_key=league_key, team_api_id=home_id)
+                # Best-effort sync back to season_teams for consistency
+                if home_mgr is not None and home_row is not None:
+                    try:
+                        await self.db.execute(
+                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND manager_user_id IS NULL",
+                            (int(home_mgr), utc_now_iso(), str(season_id), int(home_id)),
+                        )
+                        home_row = await self.get_season_team(season_id, home_id) or home_row
+                    except Exception:
+                        pass
+            if away_mgr is None and away_id:
+                away_mgr = await self._get_claim_user_for_team(guild_id=guild_id, league_key=league_key, team_api_id=away_id)
+                if away_mgr is not None and away_row is not None:
+                    try:
+                        await self.db.execute(
+                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND manager_user_id IS NULL",
+                            (int(away_mgr), utc_now_iso(), str(season_id), int(away_id)),
+                        )
+                        away_row = await self.get_season_team(season_id, away_id) or away_row
+                    except Exception:
+                        pass
+
         return {
             "home_manager_id": int(home_mgr) if home_mgr is not None else None,
             "away_manager_id": int(away_mgr) if away_mgr is not None else None,

@@ -205,20 +205,18 @@ class KitsCog(commands.Cog):
             tid = int(team.get("team_api_id") or team.get("api_id") or 0)
             season_id = team.get("season_id")
 
-            # Render image
+            # Render image (static PNG for fast response; GIF encoding in pure Python is too slow)
             loop = asyncio.get_running_loop()
-            try:
-                img_bytes = await loop.run_in_executor(None, render_kit_selector_animated_gif, tname)
-                fname = "kits.gif"
-            except Exception:
-                logger.exception("Animated kit render failed, falling back to PNG")
-                img_bytes = await loop.run_in_executor(None, render_kit_selector_image, tname)
-                fname = "kits.png"
+            img_bytes = await asyncio.wait_for(
+                loop.run_in_executor(None, render_kit_selector_image, tname),
+                timeout=20,
+            )
+            fname = "kits.png"
             file = discord.File(io.BytesIO(img_bytes), filename=fname)
 
             embed = discord.Embed(
                 title=f"{tname} — Kit Selector",
-                description="Choose one of the animated 3D kit designs below for your team.\n\n**Kit 1**: Home • **Kit 2**: Away • **Kit 3**: Third",
+                description="Choose one of the 3D kit designs below for your team.\n\n**Kit 1**: Home • **Kit 2**: Away • **Kit 3**: Third",
                 color=discord.Color.blurple(),
             )
             embed.set_image(url=f"attachment://{fname}")
