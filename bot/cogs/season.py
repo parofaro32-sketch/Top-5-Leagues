@@ -283,44 +283,90 @@ class SeasonGroup(app_commands.Group):
         await interaction.response.defer(ephemeral=False)
         league_key = league.value if league else None
         ss = self.cog.bot.season_service
-        season = await ss.get_active_season(interaction.guild_id, league_key=league_key)
-        if not season:
-            await interaction.followup.send(embed=error_embed("No Season", "No active season found."), ephemeral=True)
-            return
-        sid = season["id"]
-        md = int(season.get("current_matchday", 1))
-        fx = None
-        if fixture_id is not None:
-            fx = await ss.get_fixture(int(fixture_id))
-            if not fx or str(fx.get("season_id")) != str(sid):
-                await interaction.followup.send(embed=error_embed("Fixture Not Found", "Fixture not found in this season."), ephemeral=True)
-                return
-        else:
-            rows = await ss.get_fixtures(sid, matchday=md, status="pending")
+        uid = int(interaction.user.id)
+
+        async def _pick_fixture_for_season(season_obj: dict[str, Any]):
+            sid_local = str(season_obj["id"])
+            md_local = int(season_obj.get("current_matchday", 1))
+            rows = await ss.get_fixtures(sid_local, matchday=md_local, status="pending")
             rows = [r for r in rows if int(r.get("finalized") or 0) == 0]
-            fx = None
-            uid = int(interaction.user.id)
-            # Prefer a fixture the invoking user manages (so /season play lets them play)
+            # 1) fixture managed by invoking user
             for r in rows:
                 try:
-                    mgrs = await ss.get_fixture_managers(sid, r)
+                    mgrs = await ss.get_fixture_managers(sid_local, r)
                     if uid == mgrs.get("home_manager_id") or uid == mgrs.get("away_manager_id"):
-                        fx = r
-                        break
+                        return r, "user"
                 except Exception:
                     continue
-            # Then prefer any manager-vs-* fixture over bot-vs-bot, so claimed fixtures aren't skipped
-            if fx is None:
-                for r in rows:
-                    try:
-                        mgrs = await ss.get_fixture_managers(sid, r)
-                        if mgrs.get("home_manager_id") is not None or mgrs.get("away_manager_id") is not None:
-                            fx = r
-                            break
-                    except Exception:
-                        continue
-            if fx is None:
-                fx = rows[0] if rows else None
+            # 2) any manager-vs-* fixture
+            for r in rows:
+                try:
+                    mgrs = await ss.get_fixture_managers(sid_local, r)
+                    if mgrs.get("home_manager_id") is not None or mgrs.get("away_manager_id") is not None:
+                        return r, "manager"
+                except Exception:
+                    continue
+            # 3) first pending
+            if rows:
+                return rows[0], "first"
+            return None, "none"
+
+        season = None
+        sid = None
+        md = None
+        fx = None
+
+        if fixture_id is not None:
+            fx = await ss.get_fixture(int(fixture_id))
+            if not fx:
+                await interaction.followup.send(embed=error_embed("Fixture Not Found", "Fixture not found."), ephemeral=True)
+                return
+            season = await ss.get_season(str(fx.get("season_id")))
+            if not season:
+                await interaction.followup.send(embed=error_embed("Season Not Found", "Season for this fixture was not found."), ephemeral=True)
+                return
+            if league_key and str(season.get("league_key")) != str(league_key):
+                await interaction.followup.send(embed=error_embed("Fixture Not Found", "Fixture not found in the selected league."), ephemeral=True)
+                return
+            sid = str(season["id"])
+            md = int(fx.get("matchday") or season.get("current_matchday") or 1)
+        else:
+            # Search active seasons (prefer the league filter, but also find user's managed fixture across active seasons)
+            active_seasons = await ss.list_seasons(guild_id=interaction.guild_id, status="active")
+            if league_key:
+                active_seasons = [s0 for s0 in active_seasons if str(s0.get("league_key")) == str(league_key)]
+            if not active_seasons and interaction.guild_id is not None:
+                active_seasons = await ss.list_seasons(guild_id=None, status="active")
+                if league_key:
+                    active_seasons = [s0 for s0 in active_seasons if str(s0.get("league_key")) == str(league_key)]
+
+            # Prefer a season where the invoking user has a pending managed fixture
+            best_user = None
+            best_manager = None
+            best_first = None
+            for s0 in active_seasons:
+                cand, kind = await _pick_fixture_for_season(s0)
+                if cand is None:
+                    continue
+                if kind == "user" and best_user is None:
+                    best_user = (s0, cand)
+                elif kind == "manager" and best_manager is None:
+                    best_manager = (s0, cand)
+                elif kind == "first" and best_first is None:
+                    best_first = (s0, cand)
+            pick = best_user or best_manager or best_first
+            if pick is None:
+                season = await ss.get_active_season(interaction.guild_id, league_key=league_key)
+                if not season:
+                    await interaction.followup.send(embed=error_embed("No Season", "No active season found."), ephemeral=True)
+                    return
+                sid = str(season["id"])
+                md = int(season.get("current_matchday", 1))
+                fx = None
+            else:
+                season, fx = pick
+                sid = str(season["id"])
+                md = int(fx.get("matchday") or season.get("current_matchday") or 1)
         if not fx:
             await interaction.followup.send(embed=error_embed("No Pending Fixture", "No pending fixture found for current matchday. Use `/season advance` if matchday is complete."), ephemeral=True)
             return
