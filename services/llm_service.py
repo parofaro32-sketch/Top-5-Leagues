@@ -1162,10 +1162,6 @@ class LLMService:
         accepted = bool(manager_accepted) and not manager_ended
         walked_away = bool(agent_walkaway) and not accepted and not manager_ended
 
-        if pressure >= int(max_pressure):
-            walked_away = True
-            accepted = False
-
         if manager_ended:
             accepted = False
             walked_away = False
@@ -1571,29 +1567,19 @@ class LLMService:
         counter = decision.get("counter") if isinstance(decision.get("counter"), dict) else None
         agreed_terms = decision.get("agreed_terms") if isinstance(decision.get("agreed_terms"), dict) else None
 
-        # Guardrails
+        # Structural consistency only; LLM decides contract outcomes.
         if manager_ended:
             accepted = False
             walked_away = False
             counter = None
             agreed_terms = None
-        else:
-            if pressure >= int(max_pressure):
-                walked_away = True
-                accepted = False
-            if walked_away and pressure < int(max_pressure):
-                # User rule: allow contract negotiation to continue until pressure reaches 100%.
-                walked_away = False
-                pressure = min(max(int(pressure), int(prev_p)), int(max_pressure) - 1)
-                accepted = False
-            if walked_away:
-                accepted = False
-                counter = None
-                agreed_terms = None
-            if accepted:
-                walked_away = False
-                manager_ended = False
-                counter = None
+        if walked_away:
+            accepted = False
+            counter = None
+            agreed_terms = None
+        if accepted:
+            walked_away = False
+            counter = None
 
         if not accepted and not walked_away and not manager_ended:
             if not isinstance(counter, dict):
