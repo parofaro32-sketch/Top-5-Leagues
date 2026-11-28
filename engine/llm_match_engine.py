@@ -482,35 +482,91 @@ class LLMMatchEngine:
             return []
         if len(t) <= limit:
             return [t]
+
+        # Split into atomic blocks: code fences, markdown tables, and paragraph blocks.
+        lines = t.splitlines()
+        blocks: list[str] = []
+        i = 0
+        while i < len(lines):
+            line = lines[i]
+            # code fence block
+            if line.strip().startswith("```"):
+                fence = [line]
+                i += 1
+                while i < len(lines):
+                    fence.append(lines[i])
+                    if lines[i].strip().startswith("```"):
+                        i += 1
+                        break
+                    i += 1
+                blocks.append("\n".join(fence).strip())
+                continue
+            # markdown table block (contiguous |...| lines, including separator)
+            if line.lstrip().startswith("|"):
+                table = [line]
+                i += 1
+                while i < len(lines) and lines[i].lstrip().startswith("|"):
+                    table.append(lines[i])
+                    i += 1
+                blocks.append("\n".join(table).strip())
+                continue
+            # normal paragraph: gather until blank line or special block start
+            para: list[str] = []
+            while i < len(lines):
+                ln = lines[i]
+                if not ln.strip():
+                    break
+                if ln.strip().startswith("```") or ln.lstrip().startswith("|"):
+                    break
+                para.append(ln)
+                i += 1
+            if para:
+                blocks.append("\n".join(para).strip())
+            while i < len(lines) and not lines[i].strip():
+                i += 1
+
+        # Pack blocks into chunks, preferring to keep atomic blocks intact.
         chunks: list[str] = []
         buf = ""
-        for para in re.split(r"\n\n+", t):
-            para = para.strip()
-            if not para:
+        def flush():
+            nonlocal buf
+            if buf.strip():
+                chunks.append(buf.strip())
+            buf = ""
+        for block in blocks:
+            b = block.strip()
+            if not b:
                 continue
-            # if a single para is too big, split by lines
-            pieces = [para] if len(para) <= limit else para.splitlines()
-            for piece in pieces:
-                piece = piece.strip()
-                if not piece:
-                    continue
-                if len(piece) > limit:
-                    for i in range(0, len(piece), limit):
-                        part = piece[i:i+limit]
-                        if buf:
-                            chunks.append(buf)
-                            buf = ""
-                        chunks.append(part)
-                    continue
-                if not buf:
-                    buf = piece
-                elif len(buf) + 2 + len(piece) <= limit:
-                    buf = buf + "\n\n" + piece
-                else:
-                    chunks.append(buf)
-                    buf = piece
-        if buf:
-            chunks.append(buf)
+            if len(b) > limit:
+                flush()
+                # Split oversized block by lines, keeping lines together when possible.
+                blines = b.splitlines()
+                cur = ""
+                for bl in blines:
+                    if len(bl) > limit:
+                        if cur.strip():
+                            chunks.append(cur.strip())
+                            cur = ""
+                        for j in range(0, len(bl), limit):
+                            chunks.append(bl[j:j+limit])
+                        continue
+                    candidate = bl if not cur else cur + "\n" + bl
+                    if len(candidate) <= limit:
+                        cur = candidate
+                    else:
+                        if cur.strip():
+                            chunks.append(cur.strip())
+                        cur = bl
+                if cur.strip():
+                    chunks.append(cur.strip())
+                continue
+            candidate = b if not buf else buf + "\n\n" + b
+            if len(candidate) <= limit:
+                buf = candidate
+            else:
+                flush()
+                buf = b
+        flush()
         return chunks
 
     def _make_text_events(self, text: str) -> list[dict[str, Any]]:
