@@ -134,8 +134,8 @@ class LLMService:
                 primary=str(self.settings.llm_model or "").strip(),
                 configured=list(getattr(self.settings, "llm_models", None) or []),
                 defaults=[
-                    "gemini-3.5-flash",
-                    "gemini-2.5-flash",
+                    "gemini-3.5-flash-lite",
+                    "gemini-2.5-flash-lite",
                 ],
             )
             providers.append({
@@ -204,8 +204,8 @@ class LLMService:
         configured = [str(m or "").strip() for m in (getattr(self.settings, "llm_models", None) or []) if str(m or "").strip()]
         # Built-in fallbacks for common Gemini OpenAI-compatible model IDs.
         fallbacks = [
-            "gemini-3.5-flash",
-            "gemini-2.5-flash",
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash-lite",
         ]
         out: list[str] = []
         for m in [primary, *configured, *fallbacks]:

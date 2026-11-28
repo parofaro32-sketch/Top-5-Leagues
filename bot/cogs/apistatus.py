@@ -10,8 +10,8 @@ from bot.ui.embeds import error_embed, info_embed
 # Gemini API free-tier defaults (per key/project, as commonly documented).
 # Used only for estimation; actual limits depend on your Google AI Studio tier/project.
 GEMINI_MODEL_DEFAULTS: dict[str, dict[str, int]] = {
-    "gemini-3.5-flash": {"rpm": 15, "tpm": 1_000_000, "rpd": 1_500},
-    "gemini-2.5-flash": {"rpm": 10, "tpm": 250_000, "rpd": 250},
+    "gemini-3.5-flash-lite": {"rpm": 30, "tpm": 1_000_000, "rpd": 1_500},
+    "gemini-2.5-flash-lite": {"rpm": 15, "tpm": 250_000, "rpd": 1_000},
 }
 
 # Conservative negotiation estimate: opening + ~3 turns = 4 LLM calls/contract.
@@ -74,7 +74,7 @@ class ApiStatusCog(commands.Cog):
                 key_lines.append(f"**{name}**: {len(pkeys)} key(s), {len(p.get('models') or [])} model(s){cd_txt}")
 
             # Gemini 3.5 / 2.5 status
-            target_models = ["gemini-3.5-flash", "gemini-2.5-flash"]
+            target_models = ["gemini-3.5-flash-lite", "gemini-2.5-flash-lite"]
             model_lines = []
             for tm in target_models:
                 in_chain = any(tm.lower() == str(m).lower() for m in configured_models)
