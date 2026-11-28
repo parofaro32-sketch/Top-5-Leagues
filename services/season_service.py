@@ -1793,13 +1793,22 @@ class SeasonService:
     async def _get_claim_user_for_team(self, *, guild_id: int | None, league_key: str, team_api_id: int) -> int | None:
         if not league_key or not team_api_id:
             return None
-        row = await self.db.fetchone(
-            """SELECT user_id FROM team_claims
-               WHERE league_key=? AND team_api_id=? AND (guild_id IS ? OR guild_id IS NULL)
-               ORDER BY CASE WHEN COALESCE(guild_id,-1)=COALESCE(?,-1) THEN 0 ELSE 1 END, updated_at DESC
-               LIMIT 1""",
-            (str(league_key), int(team_api_id), guild_id, guild_id),
-        )
+        if guild_id is None:
+            row = await self.db.fetchone(
+                """SELECT user_id FROM team_claims
+                   WHERE league_key=? AND team_api_id=?
+                   ORDER BY CASE WHEN guild_id IS NULL THEN 1 ELSE 0 END, updated_at DESC
+                   LIMIT 1""",
+                (str(league_key), int(team_api_id)),
+            )
+        else:
+            row = await self.db.fetchone(
+                """SELECT user_id FROM team_claims
+                   WHERE league_key=? AND team_api_id=? AND (guild_id IS ? OR guild_id IS NULL)
+                   ORDER BY CASE WHEN COALESCE(guild_id,-1)=COALESCE(?,-1) THEN 0 ELSE 1 END, updated_at DESC
+                   LIMIT 1""",
+                (str(league_key), int(team_api_id), guild_id, guild_id),
+            )
         if not row:
             return None
         d = dict(row)

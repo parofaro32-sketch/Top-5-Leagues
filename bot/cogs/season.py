@@ -298,7 +298,29 @@ class SeasonGroup(app_commands.Group):
         else:
             rows = await ss.get_fixtures(sid, matchday=md, status="pending")
             rows = [r for r in rows if int(r.get("finalized") or 0) == 0]
-            fx = rows[0] if rows else None
+            fx = None
+            uid = int(interaction.user.id)
+            # Prefer a fixture the invoking user manages (so /season play lets them play)
+            for r in rows:
+                try:
+                    mgrs = await ss.get_fixture_managers(sid, r)
+                    if uid == mgrs.get("home_manager_id") or uid == mgrs.get("away_manager_id"):
+                        fx = r
+                        break
+                except Exception:
+                    continue
+            # Then prefer any manager-vs-* fixture over bot-vs-bot, so claimed fixtures aren't skipped
+            if fx is None:
+                for r in rows:
+                    try:
+                        mgrs = await ss.get_fixture_managers(sid, r)
+                        if mgrs.get("home_manager_id") is not None or mgrs.get("away_manager_id") is not None:
+                            fx = r
+                            break
+                    except Exception:
+                        continue
+            if fx is None:
+                fx = rows[0] if rows else None
         if not fx:
             await interaction.followup.send(embed=error_embed("No Pending Fixture", "No pending fixture found for current matchday. Use `/season advance` if matchday is complete."), ephemeral=True)
             return
