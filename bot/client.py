@@ -127,6 +127,9 @@ class FootballBot(commands.Bot):
         except Exception:
             pass
 
+    async def on_error(self, event_method: str, /, *args, **kwargs) -> None:
+        logger.exception("Unhandled exception in event %s", event_method)
+
 
 def create_bot(settings: Settings, db: Database) -> FootballBot:
     return FootballBot(settings, db)

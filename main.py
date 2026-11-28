@@ -17,6 +17,7 @@ def _setup_logging(log_level: str) -> logging.Logger:
 
     root = logging.getLogger()
     root.setLevel(level)
+    logging.captureWarnings(True)
 
     # Avoid duplicate handlers on repeated setup/import edge cases.
     if not any(isinstance(h, logging.StreamHandler) and not isinstance(h, RotatingFileHandler) for h in root.handlers):
