@@ -1165,10 +1165,19 @@ class TransfersCog(commands.Cog):
                     llm_fee_msg = refusal
                 if not llm_fee_msg:
                     llm_fee_msg = f"{_fee_bar}\n\n**{selling_team_name}** rejected the offer for **{player.get('name')}**."
+                rej_meta = {
+                    "valuation": val.__dict__,
+                    "decision": decision,
+                    "fee_pressure": _fee_pressure,
+                    "min_accept_fee": min_accept_fee,
+                    "fee_round": 1,
+                    "fee_history": botnego_fee_history[-20:],
+                    "last_fee_offer": int(offer_fee),
+                }
                 rej_cur = await self.bot.db.execute(
                     """INSERT INTO transfer_offers(season_id,guild_id,channel_id,kind,status,buying_user_id,buying_team_api_id,buying_team_name,selling_team_api_id,selling_team_name,selling_manager_user_id,player_api_id,player_name,fee,stage,round,pressure,meta_json,created_at,updated_at)
                        VALUES(?,?,?,?,?,?,?,?,?,?,NULL,?,?,?, 'club_offer',0,0,?, ?,?)""",
-                    (season_id, interaction.guild_id, interaction.channel_id, "bot_offer", status, interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, int(player.get("api_id")), str(player.get("name")), int(offer_fee), json.dumps({"valuation": val.__dict__, "decision": decision, "fee_pressure": _fee_pressure, "min_accept_fee": min_accept_fee, "fee_round": 1, "fee_history": botnego_fee_history[-20:], "last_fee_offer": int(offer_fee)}), now, now),
+                    (season_id, interaction.guild_id, interaction.channel_id, "bot_offer", status, interaction.user.id, buying_team_id, buying_team_name, selling_team_id, selling_team_name, int(player.get("api_id")), str(player.get("name")), int(offer_fee), _safe_meta_json(rej_meta), now, now),
                 )
                 rej_offer_id = int(getattr(rej_cur, "lastrowid", 0) or 0)
                 prompt = f"{llm_fee_msg[:3500]}\n\nReply to this message with a higher fee offer, or type `walk away` to end negotiations."
@@ -1564,19 +1573,11 @@ class TransfersCog(commands.Cog):
                 result["counter"] = None
                 result["agreed_terms"] = None
             else:
-                # Only allow agent walkaway at 100% pressure.
-                if pressure >= 10:
-                    result["walked_away"] = True
+                # LLM decides contract outcome; keep only structural consistency.
+                if bool(result.get("walked_away")):
                     result["accepted"] = False
                     result["counter"] = None
-                    pressure = 10
-                if bool(result.get("walked_away")) and pressure < 10:
-                    result["walked_away"] = False
-                    result["accepted"] = False
-                    _mw = str(result.get("message") or "")
-                    if re.search(r"(?i)\b(walk(?:ing)? away|negotiations? (?:are )?over|talks? (?:are )?over|deal is off)\b", _mw):
-                        _mw = re.sub(r"(?i)\b(walk(?:ing)? away|negotiations? (?:are )?over|talks? (?:are )?over|deal is off)\b[^.!\n]*[.!]?", "talks are close to breaking point, but they are still willing to hear an improved offer.", _mw)
-                        result["message"] = _mw
+                    result["agreed_terms"] = None
             if bool(result.get("accepted")):
                 result["walked_away"] = False
                 result["counter"] = None
