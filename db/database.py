@@ -715,7 +715,7 @@ class Database:
             self._tx_depth -= 1
             if self._tx_depth == 0:
                 await conn.commit()
-        except Exception:
+        except BaseException:
             self._tx_depth -= 1
             if self._tx_depth == 0:
                 try:

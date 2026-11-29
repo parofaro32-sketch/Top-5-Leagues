@@ -198,105 +198,118 @@ class YouthAcademyService:
         region = str(region or "local").lower()
         if region not in SCOUTING_REGIONS:
             region = "local"
-        academy = await self.ensure_academy(season_id, team_api_id)
-        players = await self.list_youth_players(season_id, team_api_id)
-        if len(players) >= int(academy.get("capacity") or 8):
-            return {"ok": False, "reason": "academy_full"}
-
         cost = int(SCOUTING_REGIONS[region]["cost"])
-        # Deduct from transfer budget if available (use existing finance system: season_teams.transfer_budget)
-        st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
-        if not st:
-            return {"ok": False, "reason": "season_team_not_found"}
-        std = dict(st)
-        budget = int(std.get("transfer_budget") or 0)
-        if budget < cost:
-            return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
-        await self.db.execute(
-            "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
-            (cost, utc_now_iso(), season_id, team_api_id),
-        )
 
+        # Pre-generate player outside DB transaction to keep lock time short.
         rng = random.Random(uuid.uuid4().hex)
-        gen = self._generate_player(rng, region=region, academy_level=int(academy.get("level") or 1))
-        player_api_id = await self._unique_player_api_id()
-        now = utc_now_iso()
+        gen = self._generate_player(rng, region=region, academy_level=1)
 
-        # Scouting stage: new scout gives initial reveal
-        pot = float(gen["potential"])
-        reveal_low = max(60.0, round(pot - rng.uniform(4, 8), 1))
-        reveal_high = min(94.0, round(pot + rng.uniform(4, 8), 1))
+        async with self.db.transaction():
+            academy = await self.ensure_academy(season_id, team_api_id)
+            # Recompute generation with actual academy level (cheap, deterministic enough not needed; just use level).
+            gen = self._generate_player(rng, region=region, academy_level=int(academy.get("level") or 1))
 
-        await self.db.execute(
-            """INSERT INTO youth_players(
-                player_api_id,season_id,team_api_id,name,age,dob,nationality,position,alt_positions,overall,potential,
-                revealed_potential_low,revealed_potential_high,scouting_stage,height_cm,weight_kg,preferred_foot,
-                attributes_json,training_focus,development_progress,development_rate,personality,status,matches_played,goals,assists,created_at,updated_at
-            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                int(player_api_id), season_id, team_api_id, gen["name"], int(gen["age"]), gen["dob"], gen["nationality"], gen["position"],
-                json.dumps(gen["alt_positions"]), float(gen["overall"]), float(gen["potential"]),
-                reveal_low, reveal_high, "initial",
-                int(gen["height_cm"]), int(gen["weight_kg"]), gen["preferred_foot"],
-                json.dumps(gen["attributes"]), "balanced", 0.0, float(gen["development_rate"]), gen["personality"], "academy",
-                0, 0, 0, now, now,
-            ),
-        )
-        yp_row = await self.db.fetchone("SELECT * FROM youth_players WHERE player_api_id=?", (int(player_api_id),))
-        yp = dict(yp_row) if yp_row else {"player_api_id": player_api_id, **gen}
+            count_row = await self.db.fetchone(
+                "SELECT COUNT(*) AS c FROM youth_players WHERE season_id=? AND team_api_id=? AND status='academy'",
+                (season_id, team_api_id),
+            )
+            academy_count = int((dict(count_row) if count_row else {}).get("c") or 0)
+            if academy_count >= int(academy.get("capacity") or 8):
+                return {"ok": False, "reason": "academy_full"}
 
-        await self.db.execute(
-            """INSERT INTO youth_scouting_jobs(season_id,team_api_id,user_id,region,stage,status,cost,target_youth_player_id,result_json,created_at,completes_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (season_id, team_api_id, user_id, region, "initial", "completed", cost, int(yp.get("id") or 0), json.dumps({"player_api_id": player_api_id}), now, now, now),
-        )
+            st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
+            if not st:
+                return {"ok": False, "reason": "season_team_not_found"}
+            std = dict(st)
+            budget = int(std.get("transfer_budget") or 0)
+            if budget < cost:
+                return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
+
+            await self.db.execute(
+                "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
+                (cost, utc_now_iso(), season_id, team_api_id),
+            )
+
+            player_api_id = await self._unique_player_api_id()
+            now = utc_now_iso()
+
+            pot = float(gen["potential"])
+            reveal_low = max(60.0, round(pot - rng.uniform(4, 8), 1))
+            reveal_high = min(94.0, round(pot + rng.uniform(4, 8), 1))
+
+            await self.db.execute(
+                """INSERT INTO youth_players(
+                    player_api_id,season_id,team_api_id,name,age,dob,nationality,position,alt_positions,overall,potential,
+                    revealed_potential_low,revealed_potential_high,scouting_stage,height_cm,weight_kg,preferred_foot,
+                    attributes_json,training_focus,development_progress,development_rate,personality,status,matches_played,goals,assists,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    int(player_api_id), season_id, team_api_id, gen["name"], int(gen["age"]), gen["dob"], gen["nationality"], gen["position"],
+                    json.dumps(gen["alt_positions"]), float(gen["overall"]), float(gen["potential"]),
+                    reveal_low, reveal_high, "initial",
+                    int(gen["height_cm"]), int(gen["weight_kg"]), gen["preferred_foot"],
+                    json.dumps(gen["attributes"]), "balanced", 0.0, float(gen["development_rate"]), gen["personality"], "academy",
+                    0, 0, 0, now, now,
+                ),
+            )
+            yp_row = await self.db.fetchone("SELECT * FROM youth_players WHERE player_api_id=?", (int(player_api_id),))
+            yp = dict(yp_row) if yp_row else {"player_api_id": player_api_id, **gen}
+
+            await self.db.execute(
+                """INSERT INTO youth_scouting_jobs(season_id,team_api_id,user_id,region,stage,status,cost,target_youth_player_id,result_json,created_at,completes_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (season_id, team_api_id, user_id, region, "initial", "completed", cost, int(yp.get("id") or 0), json.dumps({"player_api_id": player_api_id}), now, now, now),
+            )
+
         return {"ok": True, "player": yp, "cost": cost, "region": region, "stage": "initial"}
 
     async def scout_existing(self, *, season_id: str, team_api_id: int, user_id: int | None, youth_player_id: int) -> dict[str, Any]:
         season_id = str(season_id); team_api_id = int(team_api_id); youth_player_id = int(youth_player_id)
-        row = await self.db.fetchone("SELECT * FROM youth_players WHERE id=? AND season_id=? AND team_api_id=? AND status='academy'", (youth_player_id, season_id, team_api_id))
-        if not row:
-            return {"ok": False, "reason": "not_found"}
-        yp = dict(row)
-        stage = str(yp.get("scouting_stage") or "unscouted")
-        if stage == "detailed":
-            return {"ok": True, "player": yp, "already_detailed": True, "cost": 0}
+        async with self.db.transaction():
+            row = await self.db.fetchone("SELECT * FROM youth_players WHERE id=? AND season_id=? AND team_api_id=? AND status='academy'", (youth_player_id, season_id, team_api_id))
+            if not row:
+                return {"ok": False, "reason": "not_found"}
+            yp = dict(row)
+            stage = str(yp.get("scouting_stage") or "unscouted")
+            if stage == "detailed":
+                return {"ok": True, "player": yp, "already_detailed": True, "cost": 0}
 
-        cost = 350_000 if stage == "unscouted" else 200_000
-        st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
-        if not st:
-            return {"ok": False, "reason": "season_team_not_found"}
-        std = dict(st)
-        budget = int(std.get("transfer_budget") or 0)
-        if budget < cost:
-            return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
-        await self.db.execute(
-            "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
-            (cost, utc_now_iso(), season_id, team_api_id),
-        )
+            cost = 350_000 if stage == "unscouted" else 200_000
+            st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
+            if not st:
+                return {"ok": False, "reason": "season_team_not_found"}
+            std = dict(st)
+            budget = int(std.get("transfer_budget") or 0)
+            if budget < cost:
+                return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
+            now = utc_now_iso()
+            await self.db.execute(
+                "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
+                (cost, now, season_id, team_api_id),
+            )
 
-        pot = float(yp.get("potential") or 70)
-        rng = random.Random(f"{yp.get('player_api_id')}:{utc_now_iso()}")
-        if stage == "unscouted":
-            low = max(60.0, round(pot - rng.uniform(4, 8), 1))
-            high = min(94.0, round(pot + rng.uniform(4, 8), 1))
-            new_stage = "initial"
-        else:
-            low = max(60.0, round(pot - rng.uniform(1.5, 3.5), 1))
-            high = min(94.0, round(pot + rng.uniform(1.5, 3.5), 1))
-            new_stage = "detailed"
-        now = utc_now_iso()
-        await self.db.execute(
-            "UPDATE youth_players SET revealed_potential_low=?, revealed_potential_high=?, scouting_stage=?, updated_at=? WHERE id=?",
-            (low, high, new_stage, now, youth_player_id),
-        )
-        await self.db.execute(
-            """INSERT INTO youth_scouting_jobs(season_id,team_api_id,user_id,region,stage,status,cost,target_youth_player_id,result_json,created_at,completes_at,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (season_id, team_api_id, user_id, "existing", new_stage, "completed", cost, youth_player_id, json.dumps({"new_stage": new_stage}), now, now, now),
-        )
-        row2 = await self.db.fetchone("SELECT * FROM youth_players WHERE id=?", (youth_player_id,))
-        return {"ok": True, "player": dict(row2) if row2 else yp, "cost": cost, "stage": new_stage}
+            pot = float(yp.get("potential") or 70)
+            rng = random.Random(f"{yp.get('player_api_id')}:{now}:{uuid.uuid4().hex}")
+            if stage == "unscouted":
+                low = max(60.0, round(pot - rng.uniform(4, 8), 1))
+                high = min(94.0, round(pot + rng.uniform(4, 8), 1))
+                new_stage = "initial"
+            else:
+                low = max(60.0, round(pot - rng.uniform(1.5, 3.5), 1))
+                high = min(94.0, round(pot + rng.uniform(1.5, 3.5), 1))
+                new_stage = "detailed"
+            await self.db.execute(
+                "UPDATE youth_players SET revealed_potential_low=?, revealed_potential_high=?, scouting_stage=?, updated_at=? WHERE id=?",
+                (low, high, new_stage, now, youth_player_id),
+            )
+            await self.db.execute(
+                """INSERT INTO youth_scouting_jobs(season_id,team_api_id,user_id,region,stage,status,cost,target_youth_player_id,result_json,created_at,completes_at,updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (season_id, team_api_id, user_id, "existing", new_stage, "completed", cost, youth_player_id, json.dumps({"new_stage": new_stage}), now, now, now),
+            )
+            row2 = await self.db.fetchone("SELECT * FROM youth_players WHERE id=?", (youth_player_id,))
+            player = dict(row2) if row2 else yp
+        return {"ok": True, "player": player, "cost": cost, "stage": new_stage}
 
     async def set_training_focus(self, *, season_id: str, team_api_id: int, youth_player_id: int, focus: str) -> dict[str, Any]:
         focus = str(focus or "balanced").lower().strip()
@@ -311,29 +324,31 @@ class YouthAcademyService:
 
     async def upgrade_academy(self, *, season_id: str, team_api_id: int) -> dict[str, Any]:
         season_id = str(season_id); team_api_id = int(team_api_id)
-        ac = await self.ensure_academy(season_id, team_api_id)
-        level = int(ac.get("level") or 1)
-        if level >= 5:
-            return {"ok": False, "reason": "max_level", "academy": ac}
-        next_level = level + 1
-        cost = int(ACADEMY_LEVELS[next_level]["upgrade_cost"])
-        st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
-        if not st:
-            return {"ok": False, "reason": "season_team_not_found"}
-        std = dict(st)
-        budget = int(std.get("transfer_budget") or 0)
-        if budget < cost:
-            return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
-        await self.db.execute(
-            "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
-            (cost, utc_now_iso(), season_id, team_api_id),
-        )
-        cap = int(ACADEMY_LEVELS[next_level]["capacity"])
-        await self.db.execute(
-            "UPDATE youth_academies SET level=?, capacity=?, coaching=?, scouting_level=?, updated_at=? WHERE season_id=? AND team_api_id=?",
-            (next_level, cap, next_level, next_level, utc_now_iso(), season_id, team_api_id),
-        )
-        ac2 = await self.ensure_academy(season_id, team_api_id)
+        async with self.db.transaction():
+            ac = await self.ensure_academy(season_id, team_api_id)
+            level = int(ac.get("level") or 1)
+            if level >= 5:
+                return {"ok": False, "reason": "max_level", "academy": ac}
+            next_level = level + 1
+            cost = int(ACADEMY_LEVELS[next_level]["upgrade_cost"])
+            st = await self.db.fetchone("SELECT * FROM season_teams WHERE season_id=? AND team_api_id=?", (season_id, team_api_id))
+            if not st:
+                return {"ok": False, "reason": "season_team_not_found"}
+            std = dict(st)
+            budget = int(std.get("transfer_budget") or 0)
+            if budget < cost:
+                return {"ok": False, "reason": "insufficient_funds", "cost": cost, "budget": budget}
+            now = utc_now_iso()
+            await self.db.execute(
+                "UPDATE season_teams SET transfer_budget = COALESCE(transfer_budget,0) - ?, updated_at=? WHERE season_id=? AND team_api_id=?",
+                (cost, now, season_id, team_api_id),
+            )
+            cap = int(ACADEMY_LEVELS[next_level]["capacity"])
+            await self.db.execute(
+                "UPDATE youth_academies SET level=?, capacity=?, coaching=?, scouting_level=?, updated_at=? WHERE season_id=? AND team_api_id=?",
+                (next_level, cap, next_level, next_level, now, season_id, team_api_id),
+            )
+            ac2 = await self.ensure_academy(season_id, team_api_id)
         return {"ok": True, "academy": ac2, "cost": cost, "old_level": level, "new_level": next_level}
 
     def _focus_attribute_weights(self, focus: str) -> dict[str, float]:
