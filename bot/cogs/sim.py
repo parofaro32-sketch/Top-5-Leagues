@@ -1884,8 +1884,15 @@ class SimCog(commands.Cog):
                 logger.exception("Failed to send match event message")
 
             # Normal pacing for shown events (no engine speed change).
-            if delay > 0:
-                await asyncio.sleep(delay)
+            effective_delay = float(delay or 0)
+            if et == "llm_commentary":
+                # Slower pacing for LLM match commentary: give readers time to follow.
+                text_len = len(str(text or ""))
+                reading_bonus = min(12.0, max(0.0, text_len / 220.0))
+                effective_delay = max(effective_delay, 7.0) + reading_bonus
+                effective_delay = min(effective_delay, 18.0)
+            if effective_delay > 0:
+                await asyncio.sleep(effective_delay)
 
         logger.info("MATCH_FLOW send_events_live done match_id=%s total=%s sent=%s silent=%s skipped=%s", match_id, len(events), sent, silent, skipped)
 
@@ -2200,7 +2207,11 @@ class SimCog(commands.Cog):
                             "MATCH_FLOW resumed_after_break match_id=%s from=%s events=%s new_status=%s new_phase=%s minute=%s pending=%s",
                             session.state.id, pending, len(evs or []), session.state.status, session.state.phase, session.state.minute, session.state.pending_break,
                         )
-                        await self._send_events_live(channel, evs, delay=3.0, state=session.state)
+                        if is_llm_match_flow and evs:
+                            await asyncio.sleep(2)
+                        await self._send_events_live(channel, evs, delay=(8.0 if is_llm_match_flow else 3.0), state=session.state)
+                        if is_llm_match_flow:
+                            await asyncio.sleep(4)
                         continue
 
                     # Start or simulate next segment (setup/normal)
@@ -2208,7 +2219,7 @@ class SimCog(commands.Cog):
                         kickoff_evs = await session.start_if_setup()
                         if kickoff_evs:
                             try:
-                                await self._send_events_live(channel, kickoff_evs, delay=0.5, state=session.state)
+                                await self._send_events_live(channel, kickoff_evs, delay=(2.0 if is_llm_match_flow else 0.5), state=session.state)
                             except Exception:
                                 logger.exception("Failed to send kickoff events match_id=%s", session.state.id)
                         if not is_llm_match_flow:
@@ -2268,7 +2279,11 @@ class SimCog(commands.Cog):
                         )
 
                     if evs:
-                        await self._send_events_live(channel, evs, delay=3.0, state=session.state)
+                        if is_llm_match_flow:
+                            await asyncio.sleep(2)
+                        await self._send_events_live(channel, evs, delay=(8.0 if is_llm_match_flow else 3.0), state=session.state)
+                        if is_llm_match_flow:
+                            await asyncio.sleep(4)
                     elif session.state.status != "finished" and not session.state.pending_break:
                         # Safety: avoid tight loop if nothing produced unexpectedly
                         logger.warning("MATCH_FLOW no events produced and not finished/break match_id=%s; sleeping", session.state.id)
@@ -2310,7 +2325,7 @@ class SimCog(commands.Cog):
                                     except Exception:
                                         logger.exception("MATCH_FLOW recovery persist failed match_id=%s", session.state.id)
                             if recovery_evs:
-                                await self._send_events_live(channel, recovery_evs, delay=3.0, state=session.state)
+                                await self._send_events_live(channel, recovery_evs, delay=(8.0 if is_llm_match_flow else 3.0), state=session.state)
                         await asyncio.sleep(0.5)
                     except Exception:
                         logger.exception("Match flow recovery failed match_id=%s", session.state.id)
