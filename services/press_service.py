@@ -155,38 +155,106 @@ class PressService:
         self.db = db
 
     async def create_for_match(self, *, state: Any, report: dict[str, Any] | None, channel_id: int | None, guild_id: int | None) -> dict[str, Any] | None:
+        rows = await self.create_for_match_all(
+            state=state, report=report, channel_id=channel_id, guild_id=guild_id,
+            home_manager_id=None, away_manager_id=None,
+        )
+        return rows[0] if rows else None
+
+    async def _resolve_manager_user_id(self, *, season_id: str | None, team_api_id: int, fallback_manager_id: int | None) -> int | None:
+        if fallback_manager_id is not None:
+            try:
+                uid = int(fallback_manager_id)
+                if uid > 0:
+                    return uid
+            except Exception:
+                pass
+        if not season_id or not team_api_id:
+            return None
+        try:
+            row = await self.db.fetchone(
+                "SELECT manager_user_id FROM season_teams WHERE season_id=? AND team_api_id=?",
+                (str(season_id), int(team_api_id)),
+            )
+            if row:
+                d = dict(row)
+                uid = d.get("manager_user_id")
+                if uid is not None:
+                    uid_i = int(uid)
+                    if uid_i > 0:
+                        return uid_i
+        except Exception:
+            logger.exception("Failed to resolve press manager for season=%s team=%s", season_id, team_api_id)
+        return None
+
+    async def create_for_match_all(
+        self,
+        *,
+        state: Any,
+        report: dict[str, Any] | None,
+        channel_id: int | None,
+        guild_id: int | None,
+        home_manager_id: int | None = None,
+        away_manager_id: int | None = None,
+    ) -> list[dict[str, Any]]:
+        """Create press conferences for selected managers only.
+
+        - manager vs manager: one conference per manager (2 total)
+        - manager vs bot: one conference for the human manager
+        - bot vs bot: none
+        """
         try:
             q = generate_press_questions(state, report)
             season_id = getattr(state, "season_id", None)
             league_key = getattr(state, "league_key", None)
-            # target home manager if claimed, else away manager if claimed, else none
-            manager_user_id = None
-            team_api_id = None
-            team_name = None
-            if season_id:
-                for side in ("home", "away"):
-                    t = state.home if side == "home" else state.away
-                    tid = int(getattr(t.team, "api_id", 0) or 0)
-                    row = await self.db.fetchone(
-                        "SELECT manager_user_id, team_name FROM season_teams WHERE season_id=? AND team_api_id=?",
-                        (str(season_id), tid),
-                    )
-                    if row:
-                        d = dict(row)
-                        if d.get("manager_user_id") is not None:
-                            manager_user_id = int(d.get("manager_user_id"))
-                            team_api_id = tid
-                            team_name = str(d.get("team_name") or getattr(t.team, "name", "Team"))
-                            break
-            questions = q.get("questions") or [q.get("question") or "What are your thoughts on the match?"]
-            cur = await self.db.execute(
-                """INSERT INTO press_conferences(match_id,season_id,guild_id,channel_id,league_key,team_api_id,team_name,manager_user_id,question,context_json,status,created_at,updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?, 'open', ?,?)""",
-                (q["match_id"], str(season_id) if season_id else None, guild_id, channel_id, league_key, team_api_id, team_name, manager_user_id, json.dumps(questions), json.dumps(q), utc_now_iso(), utc_now_iso()),
-            )
-            pid = cur.lastrowid
-            row = await self.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (int(pid),))
-            return dict(row) if row else {"id": pid, **q, "questions": questions}
+            match_id = str(q.get("match_id") or getattr(state, "id", "") or "")
+
+            # Prefer explicit manager IDs (match session), then submission, then season_teams.
+            sub = getattr(state, "submission", None) or {}
+            home_tid = int(getattr(getattr(state, "home", None).team, "api_id", 0) or 0) if getattr(state, "home", None) else 0
+            away_tid = int(getattr(getattr(state, "away", None).team, "api_id", 0) or 0) if getattr(state, "away", None) else 0
+            home_fallback = home_manager_id if home_manager_id is not None else sub.get("home_manager_id")
+            away_fallback = away_manager_id if away_manager_id is not None else sub.get("away_manager_id")
+
+            home_mgr = await self._resolve_manager_user_id(season_id=str(season_id) if season_id else None, team_api_id=home_tid, fallback_manager_id=home_fallback)
+            away_mgr = await self._resolve_manager_user_id(season_id=str(season_id) if season_id else None, team_api_id=away_tid, fallback_manager_id=away_fallback)
+
+            # Mode detection: explicit managers win; fall back to match mode.
+            mode = str(getattr(state, "mode", "") or "")
+            if home_mgr and away_mgr:
+                targets = [("home", home_mgr), ("away", away_mgr)]
+            elif home_mgr:
+                targets = [("home", home_mgr)]
+            elif away_mgr:
+                targets = [("away", away_mgr)]
+            elif mode == "manager_vs_manager":
+                # No resolvable manager IDs - do not create open press for random users.
+                return []
+            elif mode == "manager_vs_bot":
+                return []
+            else:
+                return []
+
+            created: list[dict[str, Any]] = []
+            for side, mgr_uid in targets:
+                t = state.home if side == "home" else state.away
+                team_api_id = int(getattr(t.team, "api_id", 0) or 0)
+                team_name = str(getattr(t.team, "name", "Team") or "Team")
+                # Each manager gets their own 3-question set.
+                q_side = generate_press_questions(state, report)
+                questions = q_side.get("questions") or [q_side.get("question") or "What are your thoughts on the match?"]
+                ctx = dict(q_side)
+                ctx["target_side"] = side
+                ctx["target_manager_user_id"] = int(mgr_uid)
+                cur = await self.db.execute(
+                    """INSERT INTO press_conferences(match_id,season_id,guild_id,channel_id,league_key,team_api_id,team_name,manager_user_id,question,context_json,status,created_at,updated_at)
+                       VALUES(?,?,?,?,?,?,?,?,?,?, 'open', ?,?)""",
+                    (match_id, str(season_id) if season_id else None, guild_id, channel_id, league_key, team_api_id, team_name, int(mgr_uid), json.dumps(questions), json.dumps(ctx), utc_now_iso(), utc_now_iso()),
+                )
+                pid = cur.lastrowid
+                row = await self.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (int(pid),))
+                created.append(dict(row) if row else {"id": pid, "manager_user_id": int(mgr_uid), "team_name": team_name, "question": json.dumps(questions), "context_json": json.dumps(ctx)})
+            return created
         except Exception:
-            logger.exception("Failed to create press conference")
-            return None
+            logger.exception("Failed to create press conferences")
+            return []

@@ -217,13 +217,24 @@ class FootballDataService:
             except Exception:
                 logger.exception("Failed to seed free agents")
             await self.db.set_cache_meta(seed_key, {"ok": True, "season": self.season}, None)
+            # Re-apply admin player team overrides after a full seed.
+            try:
+                await self.db.apply_all_active_player_team_overrides()
+            except Exception:
+                logger.exception("Failed to apply player team overrides after seeding")
+
+        # Always apply overrides (idempotent) so admin reverts persist across restarts.
+        try:
+            await self.db.apply_all_active_player_team_overrides()
+        except Exception:
+            logger.exception("Failed to apply player team overrides on startup")
 
         # Always-on migration: ensure fair wages/market values/heights/potentials for all players
         await self._ensure_fair_player_values()
 
     async def _ensure_fair_player_values(self) -> None:
         """One-time migration to apply fair wage/market_value/height to all players in DB."""
-        mig_key = "fair_player_values_v1"
+        mig_key = "fair_player_values_v2_market_refresh"
         if await self.db.get_cache_meta(mig_key):
             return
         try:
