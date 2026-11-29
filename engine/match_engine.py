@@ -26,7 +26,7 @@ class StepResult:
 
 
 class MatchEngine:
-    def __init__(self, state: MatchState):
+    def __init__(self, state: MatchState, morale_map: dict[int, int] | None = None):
         self.state = state
         self.rng = random.Random(state.rng_seed or 1)
         self._recent_lines: deque[str] = deque(maxlen=120)
@@ -34,6 +34,19 @@ class MatchEngine:
         self._momentum: dict[str, float] = {"home": 50.0, "away": 50.0}
         self._pressure_chain: int = 0
         self._last_attack_side: str | None = None
+        self._morale_map: dict[int, int] = {int(k): int(v) for k, v in (morale_map or {}).items()}
+
+    def set_morale_map(self, morale_map: dict[int, int] | None) -> None:
+        self._morale_map = {int(k): int(v) for k, v in (morale_map or {}).items()}
+
+    def _morale_mult(self, player_api_id: int) -> float:
+        m = int(self._morale_map.get(int(player_api_id), 50))
+        if m >= 90: return 1.03
+        if m >= 75: return 1.015
+        if m >= 50: return 1.0
+        if m >= 30: return 0.985
+        if m >= 10: return 0.97
+        return 0.955
 
     def _push_category(self, cat: str) -> None:
         self._recent_categories.append(cat)
@@ -59,7 +72,8 @@ class MatchEngine:
                    home_tactics: dict[str, Any] | None, away_tactics: dict[str, Any] | None,
                    home_players: list[Player], away_players: list[Player], seed: int | None = None,
                    season_id: str | None = None, fixture_id: int | None = None, matchday: int | None = None,
-                   league_key: str | None = None, competition_type: str = "friendly") -> "MatchEngine":
+                   league_key: str | None = None, competition_type: str = "friendly",
+                   morale_map: dict[int, int] | None = None) -> "MatchEngine":
         rng_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
         st = MatchState(
             id=match_id, guild_id=guild_id, channel_id=channel_id, mode=mode,  # type: ignore
@@ -68,7 +82,7 @@ class MatchEngine:
             status="setup", minute=0, phase="pre_kickoff", rng_seed=rng_seed,
             season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type or "friendly",
         )
-        eng = cls(st)
+        eng = cls(st, morale_map=morale_map)
         for p in home_players: st.players_index[st.player_key("home", p.api_id)] = p
         for p in away_players: st.players_index[st.player_key("away", p.api_id)] = p
         eng._init_ps("home", home_lineup)
@@ -892,13 +906,13 @@ class MatchEngine:
         if not g: return 45.0
         p=self.state.players_index.get(self.state.player_key(side,g.player_api_id))
         if not p: return 55.0
-        return (p.attributes.goalkeeping*0.7 + p.attributes.positioning*0.15 + p.attributes.composure*0.15)*(0.6+0.4*g.stamina/100.0)
+        return (p.attributes.goalkeeping*0.7 + p.attributes.positioning*0.15 + p.attributes.composure*0.15)*(0.6+0.4*g.stamina/100.0) * self._morale_mult(g.player_api_id)
 
     def _goal_prob(self, att, deff, finisher, gk, xg, att_s, def_s, is_counter):
         fp = self.state.players_index.get(self.state.player_key(att, finisher.player_api_id))
         fs = 63.0
         if fp:
-            fs = (fp.attributes.finishing * 0.5 + fp.attributes.composure * 0.3 + fp.attributes.shooting * 0.2) * (0.55 + 0.45 * finisher.stamina / 100.0)
+            fs = (fp.attributes.finishing * 0.5 + fp.attributes.composure * 0.3 + fp.attributes.shooting * 0.2) * (0.55 + 0.45 * finisher.stamina / 100.0) * self._morale_mult(finisher.player_api_id)
         gks = self._gk_str(deff)
         # More realistic conversion: a decent on-target chance should score fairly often
         quality = (0.78 + fs / 165.0) * (1.20 - gks / 215.0)
@@ -1210,7 +1224,7 @@ class MatchEngine:
             evs.extend(self._issue_card(deff,fouler,"yellow","denying a goalscoring opportunity"))
         fp=self.state.players_index.get(self.state.player_key(att,taker.player_api_id))
         ts=65.0
-        if fp: ts=fp.attributes.finishing*0.6 + fp.attributes.composure*0.4
+        if fp: ts=(fp.attributes.finishing*0.6 + fp.attributes.composure*0.4) * self._morale_mult(taker.player_api_id)
         gks=self._gk_str(deff)
         score_p=max(0.55,min(0.92,0.76 + (ts-gks)*0.003)); save_p=max(0.05,min(0.30,1.0-score_p-0.08))
         r=self.rng.random()

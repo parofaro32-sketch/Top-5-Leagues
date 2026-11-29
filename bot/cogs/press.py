@@ -112,12 +112,12 @@ class PressCog(commands.Cog):
                 await interaction.response.send_message("This press conference is already closed.", ephemeral=True)
                 return
             target = pr.get("manager_user_id")
-            if target is not None and int(target) != interaction.user.id:
-                perms = interaction.user.guild_permissions if interaction.guild else None
-                is_admin = bool(perms and (perms.administrator or perms.manage_guild))
-                if not is_admin:
-                    await interaction.response.send_message("Only the team manager can respond to this press conference.", ephemeral=True)
-                    return
+            if target is None:
+                await interaction.response.send_message("This press conference has no assigned manager.", ephemeral=True)
+                return
+            if int(target) != int(interaction.user.id):
+                await interaction.response.send_message("Only the selected team manager can respond to this press conference.", ephemeral=True)
+                return
             questions = _parse_press_questions(pr.get("question"))
             if not questions:
                 try:
@@ -138,6 +138,10 @@ class PressCog(commands.Cog):
             await interaction.followup.send(embed=error_embed("Not Found", "Press conference not found."), ephemeral=True)
             return
         pr = dict(row)
+        target = pr.get("manager_user_id")
+        if target is None or int(target) != int(interaction.user.id):
+            await interaction.followup.send(embed=error_embed("Not Allowed", "Only the selected team manager can respond to this press conference."), ephemeral=True)
+            return
         if pr.get("status") != "open":
             await interaction.followup.send(embed=error_embed("Closed", "This press conference is already closed."), ephemeral=True)
             return
@@ -180,35 +184,59 @@ class PressCog(commands.Cog):
         except Exception:
             pass
 
-    async def send_post_match_press(self, channel: discord.abc.Messageable, *, state: Any, report: dict[str, Any] | None = None):
-        pr = await self.service.create_for_match(
-            state=state, report=report, channel_id=getattr(channel, "id", None), guild_id=getattr(getattr(channel, "guild", None), "id", None)
+    async def send_post_match_press(
+        self,
+        channel: discord.abc.Messageable,
+        *,
+        state: Any,
+        report: dict[str, Any] | None = None,
+        home_manager_id: int | None = None,
+        away_manager_id: int | None = None,
+    ):
+        press_rows = await self.service.create_for_match_all(
+            state=state,
+            report=report,
+            channel_id=getattr(channel, "id", None),
+            guild_id=getattr(getattr(channel, "guild", None), "id", None),
+            home_manager_id=home_manager_id,
+            away_manager_id=away_manager_id,
         )
-        if not pr:
+        if not press_rows:
             return
-        press_id = int(pr.get("id"))
-        questions = _parse_press_questions(pr.get("question"))
-        if not questions:
+        for pr in press_rows:
+            press_id = int(pr.get("id"))
+            questions = _parse_press_questions(pr.get("question"))
+            if not questions:
+                try:
+                    ctx = json.loads(pr.get("context_json") or "{}")
+                    questions = ctx.get("questions") or [ctx.get("question")] or []
+                except Exception:
+                    questions = []
+            while len(questions) < 3:
+                questions.append("What is your message after this match and what must improve next?")
+            team = pr.get("team_name")
+            who = f" for **{team}** manager" if team else ""
+            target = pr.get("manager_user_id")
+            if target is None:
+                # Safety: never post an unassigned press conference.
+                continue
+            mention = f"<@{int(target)}>"
+            qblock = "\n\n".join([f"**Q{i}.** {q}" for i, q in enumerate(questions[:3], start=1)])
+            desc = (
+                f"**Post-match press conference{who}**\n\n"
+                f"{qblock}\n\n"
+                f"Only {mention} can use the **Respond** button to answer all 3 questions."
+            )
+            embed = info_embed("Post-Match Press Conference", desc[:3900])
+            view = PressRespondView(self, press_id)
             try:
-                ctx = json.loads(pr.get("context_json") or "{}")
-                questions = ctx.get("questions") or [ctx.get("question")] or []
+                msg = await channel.send(content=mention, embed=embed, view=view)
+                await self.bot.db.execute(
+                    "UPDATE press_conferences SET message_id=?, channel_id=?, updated_at=? WHERE id=?",
+                    (msg.id, getattr(channel, "id", None), utc_now_iso(), press_id),
+                )
             except Exception:
-                questions = []
-        while len(questions) < 3:
-            questions.append("What is your message after this match and what must improve next?")
-        team = pr.get("team_name")
-        who = f" for **{team}** manager" if team else ""
-        target = pr.get("manager_user_id")
-        mention = f"<@{int(target)}>" if target else ""
-        qblock = "\n\n".join([f"**Q{i}.** {q}" for i, q in enumerate(questions[:3], start=1)])
-        desc = f"**Post-match press conference{who}**\n\n{qblock}\n\nUse the **Respond** button to answer all 3 questions."
-        embed = info_embed("Post-Match Press Conference", desc[:3900])
-        view = PressRespondView(self, press_id)
-        try:
-            msg = await channel.send(content=mention or None, embed=embed, view=view)
-            await self.bot.db.execute("UPDATE press_conferences SET message_id=?, channel_id=?, updated_at=? WHERE id=?", (msg.id, getattr(channel, "id", None), utc_now_iso(), press_id))
-        except Exception:
-            logger.exception("Failed to send press conference message")
+                logger.exception("Failed to send press conference message press_id=%s", press_id)
 
 
 async def setup(bot):

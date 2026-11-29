@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import json
+import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import aiosqlite
+
+logger = logging.getLogger(__name__)
 
 
 SCHEMA = """
@@ -113,6 +116,28 @@ CREATE TABLE IF NOT EXISTS player_match_history (
 CREATE INDEX IF NOT EXISTS idx_pmh_player ON player_match_history(player_api_id);
 CREATE INDEX IF NOT EXISTS idx_pmh_match ON player_match_history(match_id);
 
+CREATE TABLE IF NOT EXISTS player_morale (
+    player_api_id INTEGER PRIMARY KEY,
+    morale INTEGER NOT NULL DEFAULT 50,
+    trend TEXT NOT NULL DEFAULT 'stable',
+    reason TEXT,
+    last_event_at TEXT,
+    meta_json TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS player_morale_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_api_id INTEGER NOT NULL,
+    match_id TEXT,
+    delta INTEGER NOT NULL DEFAULT 0,
+    morale_after INTEGER NOT NULL DEFAULT 50,
+    reason TEXT,
+    source TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_pme_player ON player_morale_events(player_api_id, created_at);
+
 CREATE TABLE IF NOT EXISTS player_transfers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     player_api_id INTEGER NOT NULL,
@@ -125,6 +150,88 @@ CREATE TABLE IF NOT EXISTS player_transfers (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_pt_player ON player_transfers(player_api_id);
+
+CREATE TABLE IF NOT EXISTS player_team_overrides (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_api_id INTEGER NOT NULL,
+    season INTEGER NOT NULL,
+    target_team_api_id INTEGER NOT NULL,
+    source_team_api_id INTEGER,
+    reason TEXT,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(player_api_id, season)
+);
+CREATE INDEX IF NOT EXISTS idx_pto_active ON player_team_overrides(active, season);
+
+CREATE TABLE IF NOT EXISTS youth_academies (
+    season_id TEXT NOT NULL,
+    team_api_id INTEGER NOT NULL,
+    level INTEGER NOT NULL DEFAULT 1,
+    capacity INTEGER NOT NULL DEFAULT 8,
+    coaching INTEGER NOT NULL DEFAULT 1,
+    scouting_level INTEGER NOT NULL DEFAULT 1,
+    balance INTEGER NOT NULL DEFAULT 0,
+    last_intake_at TEXT,
+    last_dev_tick_at TEXT,
+    meta_json TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (season_id, team_api_id)
+);
+
+CREATE TABLE IF NOT EXISTS youth_players (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    player_api_id INTEGER NOT NULL UNIQUE,
+    season_id TEXT NOT NULL,
+    team_api_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    age INTEGER NOT NULL,
+    dob TEXT,
+    nationality TEXT,
+    position TEXT NOT NULL,
+    alt_positions TEXT,
+    overall REAL NOT NULL DEFAULT 55,
+    potential REAL NOT NULL DEFAULT 70,
+    revealed_potential_low REAL,
+    revealed_potential_high REAL,
+    scouting_stage TEXT NOT NULL DEFAULT 'unscouted', -- unscouted|initial|detailed
+    height_cm INTEGER,
+    weight_kg INTEGER,
+    preferred_foot TEXT,
+    attributes_json TEXT,
+    training_focus TEXT NOT NULL DEFAULT 'balanced',
+    development_progress REAL NOT NULL DEFAULT 0,
+    development_rate REAL NOT NULL DEFAULT 1.0,
+    personality TEXT,
+    status TEXT NOT NULL DEFAULT 'academy', -- academy|promoted|released
+    promoted_at TEXT,
+    released_at TEXT,
+    matches_played INTEGER NOT NULL DEFAULT 0,
+    goals INTEGER NOT NULL DEFAULT 0,
+    assists INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_youth_players_team ON youth_players(season_id, team_api_id, status);
+CREATE INDEX IF NOT EXISTS idx_youth_players_api ON youth_players(player_api_id);
+
+CREATE TABLE IF NOT EXISTS youth_scouting_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    season_id TEXT NOT NULL,
+    team_api_id INTEGER NOT NULL,
+    user_id INTEGER,
+    region TEXT NOT NULL DEFAULT 'local',
+    stage TEXT NOT NULL DEFAULT 'initial', -- initial|detailed
+    status TEXT NOT NULL DEFAULT 'completed', -- completed|in_progress
+    cost INTEGER NOT NULL DEFAULT 0,
+    target_youth_player_id INTEGER,
+    result_json TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    completes_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_youth_scout_jobs_team ON youth_scouting_jobs(season_id, team_api_id, created_at);
 
 CREATE TABLE IF NOT EXISTS lineup_submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -880,3 +987,84 @@ class Database:
 
     async def get_player_career_stats(self, player_api_id: int) -> aiosqlite.Row | None:
         return await self.fetchone("SELECT * FROM player_career_stats WHERE player_api_id=?", (player_api_id,))
+
+    async def set_player_team_override(self, *, player_api_id: int, season: int, target_team_api_id: int, source_team_api_id: int | None = None, reason: str | None = None) -> None:
+        now = utc_now_iso()
+        await self.execute(
+            """INSERT INTO player_team_overrides(player_api_id, season, target_team_api_id, source_team_api_id, reason, active, created_at, updated_at)
+               VALUES(?,?,?,?,?,1,?,?)
+               ON CONFLICT(player_api_id, season) DO UPDATE SET
+                 target_team_api_id=excluded.target_team_api_id,
+                 source_team_api_id=COALESCE(excluded.source_team_api_id, player_team_overrides.source_team_api_id),
+                 reason=excluded.reason,
+                 active=1,
+                 updated_at=excluded.updated_at""",
+            (int(player_api_id), int(season), int(target_team_api_id), int(source_team_api_id) if source_team_api_id is not None else None, reason, now, now),
+        )
+
+    async def clear_player_team_override(self, *, player_api_id: int, season: int) -> None:
+        await self.execute(
+            "UPDATE player_team_overrides SET active=0, updated_at=? WHERE player_api_id=? AND season=?",
+            (utc_now_iso(), int(player_api_id), int(season)),
+        )
+
+    async def list_active_player_team_overrides(self, season: int | None = None) -> list[dict[str, Any]]:
+        if season is None:
+            rows = await self.fetchall("SELECT * FROM player_team_overrides WHERE active=1 ORDER BY updated_at DESC")
+        else:
+            rows = await self.fetchall("SELECT * FROM player_team_overrides WHERE active=1 AND season=? ORDER BY updated_at DESC", (int(season),))
+        return [dict(r) for r in rows]
+
+    async def apply_player_team_overrides_for_season(self, season: int) -> int:
+        """Re-apply active admin team overrides after seeding/sync. Returns number of players moved."""
+        overrides = await self.list_active_player_team_overrides(int(season))
+        moved = 0
+        for ov in overrides:
+            pid = int(ov.get("player_api_id") or 0)
+            target_tid = int(ov.get("target_team_api_id") or 0)
+            if not pid or not target_tid:
+                continue
+            rows = await self.fetchall(
+                "SELECT * FROM players WHERE api_id=? AND season=?",
+                (pid, int(season)),
+            )
+            if not rows:
+                continue
+            current_teams = {int(dict(r).get("team_api_id") or 0) for r in rows}
+            if current_teams == {target_tid}:
+                continue
+            # Move all rows for this player in this season to target team.
+            source_rows = [dict(r) for r in rows if int(dict(r).get("team_api_id") or 0) != target_tid]
+            if not source_rows:
+                continue
+            for src in source_rows:
+                src_tid = int(src.get("team_api_id") or 0)
+                try:
+                    await self.execute(
+                        "DELETE FROM players WHERE api_id=? AND team_api_id=? AND season=?",
+                        (pid, src_tid, int(season)),
+                    )
+                    src["team_api_id"] = target_tid
+                    await self.upsert_players([src], target_tid, int(season))
+                    moved += 1
+                except Exception:
+                    logger.exception("Failed applying player team override player=%s season=%s src=%s dst=%s", pid, season, src_tid, target_tid)
+            try:
+                await self.execute(
+                    "UPDATE player_career_stats SET current_team_api_id=?, updated_at=? WHERE player_api_id=?",
+                    (target_tid, utc_now_iso(), pid),
+                )
+            except Exception:
+                pass
+        return moved
+
+    async def apply_all_active_player_team_overrides(self) -> int:
+        rows = await self.fetchall("SELECT DISTINCT season FROM player_team_overrides WHERE active=1")
+        total = 0
+        for r in rows:
+            d = dict(r)
+            try:
+                total += await self.apply_player_team_overrides_for_season(int(d.get("season") or 0))
+            except Exception:
+                logger.exception("Failed applying player team overrides for season=%s", d.get("season"))
+        return total

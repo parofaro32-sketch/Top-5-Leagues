@@ -329,6 +329,26 @@ class ActiveMatchSession:
                     continue
                 started = 1 if ps.is_starter else 0
                 minutes = int(ps.minutes_played or 0)
+                if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                    end_min = int(getattr(self.state, "minute", 90) or 90)
+                    if self.state.status == "finished":
+                        end_min = max(end_min, 90)
+                    end_min = min(max(end_min, 1), 130)
+                    if ps.is_starter:
+                        start_min = 0
+                    elif ps.substituted_in_minute is not None:
+                        start_min = max(0, int(ps.substituted_in_minute))
+                    else:
+                        start_min = 0
+                    if ps.substituted_out_minute is not None:
+                        out_min = max(start_min, int(ps.substituted_out_minute))
+                    elif ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None:
+                        out_min = end_min
+                    else:
+                        out_min = start_min
+                    minutes = max(0, min(end_min, out_min) - start_min)
+                    if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                        minutes = max(1, end_min - start_min)
                 is_motm = 1 if motm_name and ps.name == motm_name else 0
                 cs = 1 if (clean_sheet and ps.position == "GK" and minutes > 0) else 0
                 row = {
@@ -485,6 +505,17 @@ class MatchService:
         atac = away_tactics or (generate_ai_tactics(rng) if away_manager_id is None else default_tactics())
         home_players = self._players_from_squad(home_squad, ht.api_id) + self._players_from_squad(home_custom_players or [], ht.api_id)
         away_players = self._players_from_squad(away_squad, at.api_id) + self._players_from_squad(away_custom_players or [], at.api_id)
+        # Load morale (persistent, game-logic controlled). Default 50 for missing.
+        morale_map: dict[int, int] = {}
+        try:
+            from services.morale_service import MoraleService
+            ms = MoraleService(self.db)
+            all_ids = [int(p.api_id) for p in (home_players + away_players) if getattr(p, "api_id", None)]
+            morale_rows = await ms.get_many(all_ids)
+            morale_map = {int(pid): int((row or {}).get("morale", 50)) for pid, row in morale_rows.items()}
+        except Exception:
+            _log.exception("Failed to load morale map for match; defaulting to neutral")
+            morale_map = {}
         use_llm_engine = bool(getattr(self.llm_service, "enabled", False))
         if use_llm_engine:
             from engine.llm_match_engine import LLMMatchEngine
@@ -495,6 +526,7 @@ class MatchService:
                 home_players=home_players, away_players=away_players,
                 llm_service=self.llm_service,
                 season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type,
+                morale_map=morale_map,
             )
         else:
             engine = MatchEngine.initialize(
@@ -503,6 +535,7 @@ class MatchService:
                 home_tactics=htac, away_tactics=atac,
                 home_players=home_players, away_players=away_players,
                 season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type,
+                morale_map=morale_map,
             )
         session = ActiveMatchSession(state=engine.state, engine=engine, db=self.db, home_manager_id=home_manager_id, away_manager_id=away_manager_id)
         # Season/competition linkage

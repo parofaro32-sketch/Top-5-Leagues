@@ -56,7 +56,7 @@ def _norm_ws(s: str) -> str:
 class LLMMatchEngine:
     """Pure LLM-driven match engine. Gemini simulates; bot orchestrates breaks/subs/tactics."""
 
-    def __init__(self, state: MatchState, llm_service=None):
+    def __init__(self, state: MatchState, llm_service=None, morale_map: dict[int, int] | None = None):
         self.state = state
         self.llm = llm_service
         self._history: list[dict[str, str]] = []
@@ -66,6 +66,7 @@ class LLMMatchEngine:
         self._initialized = False
         self._last_llm_text = ""
         self._empty_continue_count = 0
+        self._morale_map: dict[int, int] = {int(k): int(v) for k, v in (morale_map or {}).items()}
         # restore history if persisted
         try:
             h = (state.submission or {}).get("llm_history")
@@ -74,6 +75,18 @@ class LLMMatchEngine:
         except Exception:
             self._history = []
 
+    def set_morale_map(self, morale_map: dict[int, int] | None) -> None:
+        self._morale_map = {int(k): int(v) for k, v in (morale_map or {}).items()}
+
+    def _morale_label(self, player_api_id: int) -> str:
+        m = int(self._morale_map.get(int(player_api_id), 50))
+        if m >= 90: return f"{m}/100 Extremely Happy"
+        if m >= 75: return f"{m}/100 Happy"
+        if m >= 50: return f"{m}/100 Content"
+        if m >= 30: return f"{m}/100 Unhappy"
+        if m >= 10: return f"{m}/100 Very Unhappy"
+        return f"{m}/100 Extremely Unhappy"
+
     @classmethod
     def initialize(cls, *, match_id: str, guild_id: int | None, channel_id: int | None, mode: str,
                    home_team: Team, away_team: Team, home_lineup: Lineup, away_lineup: Lineup,
@@ -81,7 +94,8 @@ class LLMMatchEngine:
                    home_players: list[Player], away_players: list[Player], seed: int | None = None,
                    llm_service=None,
                    season_id: str | None = None, fixture_id: int | None = None, matchday: int | None = None,
-                   league_key: str | None = None, competition_type: str = "friendly") -> "LLMMatchEngine":
+                   league_key: str | None = None, competition_type: str = "friendly",
+                   morale_map: dict[int, int] | None = None) -> "LLMMatchEngine":
         import random
         rng_seed = seed if seed is not None else random.randint(1, 2**31 - 1)
         st = MatchState(
@@ -91,7 +105,7 @@ class LLMMatchEngine:
             status="setup", minute=0, phase="pre_kickoff", rng_seed=rng_seed,
             season_id=season_id, fixture_id=fixture_id, matchday=matchday, league_key=league_key, competition_type=competition_type or "friendly",
         )
-        eng = cls(st, llm_service=llm_service)
+        eng = cls(st, llm_service=llm_service, morale_map=morale_map)
         for p in home_players:
             st.players_index[st.player_key("home", p.api_id)] = p
         for p in away_players:
@@ -213,6 +227,7 @@ class LLMMatchEngine:
                 parts.append(f"nat={p.nationality}")
             if ovr is not None:
                 parts.append(f"OVR={ovr}")
+            parts.append(f"morale={self._morale_label(s.player_api_id)}")
             if attrs:
                 # compact key attrs
                 keep = ("passing","shooting","finishing","dribbling","pace","acceleration","strength","stamina","positioning","tackling","interceptions","defensive_awareness","creativity","crossing","heading","goalkeeping","decision_making","composure")
@@ -228,7 +243,7 @@ class LLMMatchEngine:
                     ovr = round(float(p.attributes.overall(b.position or p.position)), 1)
             except Exception:
                 ovr = None
-            lines.append(f"- {b.name} pos={b.position or 'MID'}" + (f" OVR={ovr}" if ovr is not None else ""))
+            lines.append(f"- {b.name} pos={b.position or 'MID'}" + (f" OVR={ovr}" if ovr is not None else "") + f" morale={self._morale_label(b.player_api_id)}")
         # Tactics (private to this side, but LLM needs them to simulate; tactical privacy rule prevents leaking in commentary)
         tac = team.tactics or default_tactics()
         lines.append("TACTICS (confidential, do not reveal to opponent in commentary):")

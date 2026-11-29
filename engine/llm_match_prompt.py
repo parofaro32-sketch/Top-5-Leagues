@@ -54,6 +54,7 @@ Example:
 
 * FORM WEIGHTING: Managers can provide previous match ratings (1.0 to 10.0 scale) for their players. High recent ratings grant "Good Form" (slight stat boost/confidence), while low ratings indicate "Poor Form" (slight touch/decision error rate).
 * NATURAL VARIANCE: Even world-class / 99 OVR players must occasionally have rare off-games or quiet performances due to variance or heavy tactical marking. Slump streaks must never last indefinitely.
+* MORALE (GAME-LOGIC FACT): Player morale is provided in the lineup data as a factual 0-100 value controlled by game logic. Reflect it subtly in performance and body language (high morale = slight confidence/consistency boost; low morale = slight dip/frustration). You MUST NOT invent, change, or randomize morale values, and morale must never outweigh player quality, tactics, or match context.
 
 ---
 

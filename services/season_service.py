@@ -670,6 +670,26 @@ class SeasonService:
                 if not (ps.on_pitch or ps.minutes_played > 0 or ps.substituted_in_minute is not None or ps.is_starter):
                     continue
                 minutes = int(ps.minutes_played or 0)
+                if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                    end_min = int(getattr(st, "minute", 90) or 90)
+                    if getattr(st, "status", "") == "finished":
+                        end_min = max(end_min, 90)
+                    end_min = min(max(end_min, 1), 130)
+                    if ps.is_starter:
+                        start_min = 0
+                    elif ps.substituted_in_minute is not None:
+                        start_min = max(0, int(ps.substituted_in_minute))
+                    else:
+                        start_min = 0
+                    if ps.substituted_out_minute is not None:
+                        out_min = max(start_min, int(ps.substituted_out_minute))
+                    elif ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None:
+                        out_min = end_min
+                    else:
+                        out_min = start_min
+                    minutes = max(0, min(end_min, out_min) - start_min)
+                    if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                        minutes = max(1, end_min - start_min)
                 is_motm = 1 if motm_name and ps.name == motm_name else 0
                 cs = 1 if (clean_sheet and ps.position == "GK" and minutes > 0) else 0
                 patch = {
@@ -755,11 +775,22 @@ class SeasonService:
         home_players = to_players(home_squad, ht.api_id)
         away_players = to_players(away_squad, at.api_id)
 
+        morale_map: dict[int, int] = {}
+        try:
+            from services.morale_service import MoraleService
+            _ms = MoraleService(self.db)
+            all_ids = [int(p.api_id) for p in (home_players + away_players) if getattr(p, "api_id", None)]
+            morale_rows = await _ms.get_many(all_ids)
+            morale_map = {int(pid): int((row or {}).get("morale", 50)) for pid, row in morale_rows.items()}
+        except Exception:
+            logger.exception("Failed to load morale for quick sim fixture=%s", fixture_id)
+
         engine = MatchEngine.initialize(
             match_id=new_match_id(), guild_id=guild_id, channel_id=channel_id, mode="bot_vs_bot",
             home_team=ht, away_team=at, home_lineup=hl, away_lineup=al,
             home_tactics=htac, away_tactics=atac,
             home_players=home_players, away_players=away_players,
+            morale_map=morale_map,
         )
         st = engine.state
         st.season_id = season_id
@@ -843,6 +874,14 @@ class SeasonService:
         except Exception:
             logger.exception("Failed to persist career stats for quick-sim fixture=%s", fixture_id)
 
+        # Morale updates for simulated season fixtures
+        try:
+            from services.morale_service import MoraleService
+            _ms = MoraleService(self.db)
+            await _ms.apply_post_match_morale(st)
+        except Exception:
+            logger.exception("Failed to apply post-match morale for quick-sim fixture=%s", fixture_id)
+
         fin = await self.finalize_fixture_for_match(season_id=season_id, fixture_id=int(fixture_id), match_state=st)
         return {"ok": True, "already_played": False, "fixture": fin.get("fixture"), "home_score": st.home.score, "away_score": st.away.score, "match_id": st.id}
 
@@ -875,6 +914,21 @@ class SeasonService:
                     continue
                 started = 1 if ps.is_starter else 0
                 minutes = int(ps.minutes_played or 0)
+                if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                    end_min = int(getattr(st, "minute", 90) or 90)
+                    if getattr(st, "status", "") == "finished":
+                        end_min = max(end_min, 90)
+                    end_min = min(max(end_min, 1), 130)
+                    start_min = 0 if ps.is_starter else (max(0, int(ps.substituted_in_minute)) if ps.substituted_in_minute is not None else 0)
+                    if ps.substituted_out_minute is not None:
+                        out_min = max(start_min, int(ps.substituted_out_minute))
+                    elif ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None:
+                        out_min = end_min
+                    else:
+                        out_min = start_min
+                    minutes = max(0, min(end_min, out_min) - start_min)
+                    if minutes <= 0 and (ps.on_pitch or ps.is_starter or ps.substituted_in_minute is not None):
+                        minutes = max(1, end_min - start_min)
                 is_motm = 1 if motm_name and ps.name == motm_name else 0
                 cs = 1 if (clean_sheet and ps.position == "GK" and minutes > 0) else 0
                 row = {

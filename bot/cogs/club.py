@@ -209,6 +209,19 @@ class ClubCog(commands.Cog):
             except Exception:
                 squad_value = 0
                 total_wage = 0
+            morale_line = None
+            try:
+                from services.morale_service import MoraleService
+                _ms = MoraleService(self.bot.db)
+                _sy = int(team.get("season_year") or 2026)
+                morale_rows = await _ms.build_squad_morale_report(int(team.get("team_api_id") or 0), _sy)
+                if morale_rows:
+                    avg_m = sum(int(r.get("morale", 50)) for r in morale_rows) / max(1, len(morale_rows))
+                    unhappy_m = sum(1 for r in morale_rows if int(r.get("morale", 50)) < 50)
+                    happy_m = sum(1 for r in morale_rows if int(r.get("morale", 50)) >= 75)
+                    morale_line = f"**Morale:** {avg_m:.1f}/100 • 🙂 {happy_m} • 😐 {len(morale_rows)-happy_m-unhappy_m} • ☹️ {unhappy_m}"
+            except Exception:
+                pass
             lines = [
                 f"**Team:** {team.get('team_name')}",
                 f"**Manager:** <@{interaction.user.id}>",
@@ -216,9 +229,13 @@ class ClubCog(commands.Cog):
                 f"**Budgets (default):** Transfer {_money(tb)} • Wage {_money(wb)}/wk",
                 f"**Squad Value:** {_money(squad_value)}",
                 f"**Total Squad Wage:** {_money(total_wage)}/wk",
+            ]
+            if morale_line:
+                lines.append(morale_line)
+            lines.extend([
                 "",
                 "No season is set up yet for this team. Your claim is saved — once a season is created, your team will be ready.",
-            ]
+            ])
             embed = info_embed(f"Locker Room — {team.get('team_name')}", "\n".join(lines)[:3900])
             embed.set_footer(text="Your claim is active even without a season. Use /claim to manage it.")
             await interaction.followup.send(embed=embed, ephemeral=True)
@@ -307,6 +324,20 @@ class ClubCog(commands.Cog):
         lines.append(f"**Budgets:** Transfer {_money(tb)} • Wage {_money(wb)}/wk")
         lines.append(f"**Squad Value:** {_money(squad_value)}")
         lines.append(f"**Total Squad Wage:** {_money(total_wage)}/wk")
+        # Morale summary
+        try:
+            from services.morale_service import MoraleService, morale_level
+            _ms = MoraleService(self.bot.db)
+            morale_rows = await _ms.build_squad_morale_report(team_id, season_year)
+            if morale_rows:
+                avg_m = sum(int(r.get("morale", 50)) for r in morale_rows) / max(1, len(morale_rows))
+                unhappy_m = sum(1 for r in morale_rows if int(r.get("morale", 50)) < 50)
+                happy_m = sum(1 for r in morale_rows if int(r.get("morale", 50)) >= 75)
+                concern_m = sum(1 for r in morale_rows if int(r.get("morale", 50)) < 30)
+                concern_txt = f" • ⚠️ {concern_m} concern" if concern_m else ""
+                lines.append(f"**Morale:** {avg_m:.1f}/100 • 🙂 {happy_m} • 😐 {len(morale_rows)-happy_m-unhappy_m} • ☹️ {unhappy_m}{concern_txt} (use `/morale`)")
+        except Exception:
+            pass
         lines.append(f"**Training:** {training_txt}")
         if next_fx:
             opp = next_fx.get("away_team_name") if int(next_fx.get("home_team_api_id") or 0) == team_id else next_fx.get("home_team_name")
@@ -1111,6 +1142,105 @@ class ClubCog(commands.Cog):
                         await message.author.send(embed=err)
                     except Exception:
                         pass
+
+    @app_commands.command(name="morale", description="View your squad morale, trends, and concerns")
+    @app_commands.describe(league="League (optional)")
+    @app_commands.choices(league=LEAGUE_CHOICES)
+    async def morale(self, interaction: discord.Interaction, league: app_commands.Choice[str] | None = None):
+        await interaction.response.defer(ephemeral=True)
+        try:
+            league_key = league.value if league else None
+            team = await self._get_manager_team(interaction, league_key=league_key)
+            if not team:
+                await interaction.followup.send(embed=error_embed("No Claimed Team", "You don't manage a claimed team. Use `/claim` first."), ephemeral=True)
+                return
+            ss = self.bot.season_service
+            season = team.get("_season") or (await ss.get_season(str(team.get("season_id"))) if team.get("season_id") else None)
+            if not season:
+                await interaction.followup.send(embed=error_embed("No Season", "Morale is available once your team is in an active season."), ephemeral=True)
+                return
+            season_id = str(season.get("id"))
+            team_id = int(team.get("team_api_id"))
+            season_year = int(season.get("season_year") or 2026)
+
+            from services.morale_service import MoraleService, morale_level, morale_emoji
+            ms = MoraleService(self.bot.db)
+            report = await ms.build_squad_morale_report(team_id, season_year)
+            if not report:
+                await interaction.followup.send(embed=info_embed("Squad Morale", "No players found for this squad."), ephemeral=True)
+                return
+
+            # Build pages (10 per page)
+            per_page = 10
+            pages = [report[i:i+per_page] for i in range(0, len(report), per_page)]
+            total = len(report)
+            avg = sum(int(r.get("morale", 50)) for r in report) / max(1, total)
+            unhappy = sum(1 for r in report if int(r.get("morale", 50)) < 50)
+            happy = sum(1 for r in report if int(r.get("morale", 50)) >= 75)
+
+            def make_embed(page_idx: int) -> discord.Embed:
+                chunk = pages[page_idx]
+                lines = [
+                    f"**Team:** {team.get('team_name')}",
+                    f"**Average Morale:** {avg:.1f}/100 • 🙂 {happy} happy • 😐 {total-happy-unhappy} neutral • ☹️ {unhappy} unhappy",
+                    "",
+                ]
+                for r in chunk:
+                    trend = str(r.get("trend") or "stable")
+                    arrow = "📈" if trend == "rising" else ("📉" if trend == "falling" else "➡️")
+                    concern = ""
+                    mv = int(r.get("morale", 50))
+                    c_label = str(r.get("concern") or "").strip()
+                    if c_label:
+                        concern = f" • ⚠️ {c_label}"
+                    elif mv < 30:
+                        concern = " • ⚠️ Low morale concern"
+                    lines.append(
+                        f"{morale_emoji(mv)} **{r.get('name')}** ({r.get('position')}) — **{mv}/100** {morale_level(mv)} {arrow}"
+                        f"\n└ Reason: {str(r.get('reason') or 'No recent events')[:120]}{concern}"
+                    )
+                em = info_embed(f"Squad Morale — {team.get('team_name')}", "\n".join(lines)[:3900])
+                em.set_footer(text=f"Page {page_idx+1}/{len(pages)} • {total} players")
+                return em
+
+            view = discord.ui.View(timeout=300)
+            state = {"page": 0}
+
+            async def _guard(itx: discord.Interaction) -> bool:
+                if itx.user and itx.user.id == interaction.user.id:
+                    return True
+                await itx.response.send_message("Only the manager who opened this morale report can use it.", ephemeral=True)
+                return False
+
+            prev_btn = discord.ui.Button(label="Prev", style=discord.ButtonStyle.secondary)
+            next_btn = discord.ui.Button(label="Next", style=discord.ButtonStyle.secondary)
+
+            async def prev_cb(itx: discord.Interaction):
+                if not await _guard(itx):
+                    return
+                state["page"] = (state["page"] - 1) % len(pages)
+                await itx.response.edit_message(embed=make_embed(state["page"]), view=view)
+
+            async def next_cb(itx: discord.Interaction):
+                if not await _guard(itx):
+                    return
+                state["page"] = (state["page"] + 1) % len(pages)
+                await itx.response.edit_message(embed=make_embed(state["page"]), view=view)
+
+            prev_btn.callback = prev_cb
+            next_btn.callback = next_cb
+            if len(pages) > 1:
+                view.add_item(prev_btn)
+                view.add_item(next_btn)
+
+            await interaction.followup.send(embed=make_embed(0), view=view, ephemeral=True)
+        except Exception:
+            logger.exception("morale command failed")
+            try:
+                await interaction.followup.send(embed=error_embed("Error", "Failed to load squad morale."), ephemeral=True)
+            except Exception:
+                pass
+
 
 async def setup(bot):
     await bot.add_cog(ClubCog(bot))

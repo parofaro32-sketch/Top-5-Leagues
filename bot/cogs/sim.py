@@ -2433,14 +2433,35 @@ class SimCog(commands.Cog):
             else:
                 logger.info("MATCH_FLOW LLM full-time: report included in LLM output match_id=%s score=%s", session.state.id, session.state.scoreline())
             try:
-                if not is_llm_match:
-                    persisted = await session.persist_player_stats()
-                    if persisted:
-                        await channel.send(_clamp("📊 Player match and career statistics updated.", 1900))
-                else:
-                    logger.info("MATCH_FLOW skipping bot-side stat persistence for LLM match_id=%s", session.state.id)
+                persisted = await session.persist_player_stats()
+                if persisted:
+                    await channel.send(_clamp("📊 Player match and career statistics updated.", 1900))
             except Exception:
                 logger.exception("Failed to persist player stats match_id=%s", session.state.id)
+            # Dynamic Player Morale (game-logic driven)
+            try:
+                from services.morale_service import MoraleService, morale_level
+                _ms = MoraleService(self.bot.db)
+                morale_changes = await _ms.apply_post_match_morale(session)
+                if morale_changes:
+                    notable = [c for c in morale_changes if abs(int(c.get("delta", 0))) >= 3 or int(c.get("new", 50)) <= 29 or int(c.get("new", 50)) >= 90]
+                    if notable:
+                        lines = ["**Player Morale Updates**"]
+                        for c in notable[:6]:
+                            pid = int(c.get("player_api_id") or 0)
+                            ps = session.state.player_states.get(session.state.player_key("home", pid)) or session.state.player_states.get(session.state.player_key("away", pid))
+                            pname = getattr(ps, "name", None) or f"Player {pid}"
+                            delta = int(c.get("delta", 0))
+                            arrow = "📈" if delta > 0 else ("📉" if delta < 0 else "➡️")
+                            lines.append(f"{arrow} **{pname}**: {c.get('old',50)} → {c.get('new',50)} ({morale_level(int(c.get('new',50)))}). {str(c.get('reason',''))[:120]}")
+                            if int(c.get("new", 50)) <= 39 or delta <= -3:
+                                try:
+                                    lines.append(f"> {_ms.reaction_for(player_name=pname, morale=int(c.get('new',50)), reason=str(c.get('reason','')))}")
+                                except Exception:
+                                    pass
+                        await channel.send(_clamp("\n".join(lines), 1900))
+            except Exception:
+                logger.exception("Failed to apply post-match morale match_id=%s", session.state.id)
             # Season automation: finalize fixture, update standings/season stats, advance matchday if complete
             try:
                 season_service = getattr(self.bot, "season_service", None)
@@ -2470,7 +2491,13 @@ class SimCog(commands.Cog):
                         rep_obj = session.report()
                     except Exception:
                         rep_obj = None
-                    await press_cog.send_post_match_press(channel, state=session.state, report=rep_obj)
+                    await press_cog.send_post_match_press(
+                        channel,
+                        state=session.state,
+                        report=rep_obj,
+                        home_manager_id=getattr(session, "home_manager_id", None),
+                        away_manager_id=getattr(session, "away_manager_id", None),
+                    )
             except Exception:
                 logger.exception("Failed to send post-match press match_id=%s", session.state.id)
         except Exception:

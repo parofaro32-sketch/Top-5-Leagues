@@ -46,6 +46,7 @@ class FootballBot(commands.Bot):
             "bot.cogs.club",
             "bot.cogs.transfers",
             "bot.cogs.press",
+            "bot.cogs.youth_academy",
             "bot.cogs.apistatus",
             "bot.cogs.botlogs",
             "bot.cogs.kits",
