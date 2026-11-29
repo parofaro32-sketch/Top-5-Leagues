@@ -65,6 +65,7 @@ class LLMMatchEngine:
         self._pending_finished: bool = False
         self._initialized = False
         self._last_llm_text = ""
+        self._empty_continue_count = 0
         # restore history if persisted
         try:
             h = (state.submission or {}).get("llm_history")
@@ -569,9 +570,17 @@ class LLMMatchEngine:
         flush()
         return chunks
 
+    def _strip_internal_memory(self, text: str) -> str:
+        t = str(text or "")
+        # Remove hidden internal memory tracker blocks if model still emits them
+        t = re.sub(r"<!--\s*\[INTERNAL MATCH MEMORY\][\s\S]*?-->", "", t, flags=re.IGNORECASE)
+        t = re.sub(r"\n{3,}", "\n\n", t).strip()
+        return t
+
     def _make_text_events(self, text: str) -> list[dict[str, Any]]:
         evs: list[dict[str, Any]] = []
-        for chunk in self._chunk_text(text, 1900):
+        cleaned = self._strip_internal_memory(text)
+        for chunk in self._chunk_text(cleaned, 1900):
             evs.append(self._emit("llm_commentary", payload={"detail": chunk}, commentary=chunk))
         return evs
 
@@ -657,8 +666,57 @@ class LLMMatchEngine:
             fin = self.state.status == "finished"
             return StepResult(events=evs, break_reached=br, finished=fin)
 
-        # If running but no pending segment, we may need to prompt LLM to continue (shouldn't happen normally)
-        return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
+        # If running but no pending segment, prompt LLM to continue (recovery).
+        if self._empty_continue_count >= 2:
+            logger.warning("LLMMatchEngine: empty continue limit reached match_id=%s", self.state.id)
+            return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
+        self._empty_continue_count += 1
+        try:
+            self._ensure_llm()
+            st = self.state
+            cont_msg = (
+                f"Continue the match simulation from minute {st.minute} (phase: {st.phase}, score: {st.home.team.name} {st.home.score}-{st.away.score} {st.away.team.name}). "
+                "Do not repeat previous events. Produce the next 4-6 key events and stop at the next scheduled break or full time with the required break/full-time outputs."
+            )
+            resp = await self._call_llm(cont_msg, temperature=0.7, max_tokens=3000)
+            if not resp:
+                return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
+            self._update_state_from_text(resp)
+            br, finished = self._detect_break(resp)
+            evs = self._make_text_events(resp)
+            self._empty_continue_count = 0
+            if finished:
+                self.state.status = "finished"
+                self.state.phase = "finished"
+                self.state.pending_break = None
+                self._pending_break = None
+                self._pending_finished = True
+                self._pending_segment_events = []
+                return StepResult(events=evs, finished=True)
+            if not br:
+                br = self._infer_next_break_from_state()
+            if br:
+                self.state.pending_break = br
+                self.state.home_break_decision_done = False
+                self.state.away_break_decision_done = False
+                if br == "halftime":
+                    self.state.status = "halftime"
+                    self.state.phase = "halftime"
+                    self.state.minute = max(self.state.minute, 45)
+                else:
+                    self.state.status = "break"
+                    self.state.phase = "break"
+                    bmins = {"break_60": 60, "break_75": 75, "break_90": 90, "break_105": 105, "break_120": 120}
+                    if br in bmins:
+                        self.state.minute = max(self.state.minute, bmins[br])
+                self._pending_break = br
+                self._pending_finished = False
+                self._pending_segment_events = []
+                return StepResult(events=evs, break_reached=br, finished=False)
+            return StepResult(events=evs, break_reached=None, finished=False)
+        except Exception:
+            logger.exception("LLMMatchEngine continue recovery failed match_id=%s", getattr(self.state, "id", None))
+            return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
 
     async def resume_after_break(self) -> list[dict[str, Any]]:
         """Send break decisions to LLM and get next segment."""
@@ -761,6 +819,23 @@ class LLMMatchEngine:
             return order[idx + 1]
         return None
 
+    def _infer_next_break_from_state(self) -> str | None:
+        m = int(getattr(self.state, "minute", 0) or 0)
+        phase = str(getattr(self.state, "phase", "") or "")
+        if phase in ("finished",):
+            return None
+        if phase in ("pre_kickoff", "first_half") or m < 45:
+            return "halftime"
+        if m < 60:
+            return "break_60"
+        if m < 75:
+            return "break_75"
+        if phase in ("extra_time_1",) or (90 <= m < 105):
+            return "break_105"
+        if phase in ("extra_time_2",) or (105 <= m < 120):
+            return "break_120"
+        return None
+
     def _build_resume_message(self, br: str) -> str:
         st = self.state
         sub = st.submission or {}
@@ -797,18 +872,26 @@ class LLMMatchEngine:
             tname = team.team.name
             sub_key = f"{side}_break_actions_{br}"
             actions = sub.get(sub_key) or {}
+            raw_subs = str(sub.get(f"{side}_break_subs_text_{br}") or actions.get("raw_subs_text") or "").strip()
+            raw_tactics = str(sub.get(f"{side}_break_tactics_text_{br}") or actions.get("raw_tactics_text") or "").strip()
             parts.append(f"\nDecisions for {tname} ({side}):")
-            if actions:
+            if actions or raw_subs or raw_tactics:
                 subs_list = actions.get("substitutions") or []
                 tu = actions.get("tactics_updates") or {}
                 summ = actions.get("summary")
                 for s_item in subs_list:
                     parts.append(f"- Substitution: {s_item.get('off_name','?')} OFF, {s_item.get('on_name','?')} ON" + (f" ({s_item.get('reason')})" if s_item.get('reason') else ""))
+                if raw_subs:
+                    parts.append("- Manager substitution request (free text, apply exactly as intended):")
+                    parts.append(raw_subs[:1500])
                 if tu:
                     parts.append(f"- Tactical updates: {json.dumps(tu, ensure_ascii=False)}")
-                if summ:
+                if raw_tactics:
+                    parts.append("- Manager tactical instructions (free text, apply exactly as intended):")
+                    parts.append(raw_tactics[:1500])
+                if summ and not raw_tactics:
                     parts.append(f"- Manager note: {summ}")
-                if not subs_list and not tu and not summ:
+                if not subs_list and not tu and not summ and not raw_subs and not raw_tactics:
                     parts.append("- No changes. Keep current tactics and lineup.")
             else:
                 parts.append("- No changes. Keep current tactics and lineup.")
