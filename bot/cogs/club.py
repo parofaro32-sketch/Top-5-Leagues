@@ -1166,6 +1166,35 @@ class ClubCog(commands.Cog):
             from services.morale_service import MoraleService, morale_level, morale_emoji
             ms = MoraleService(self.bot.db)
             report = await ms.build_squad_morale_report(team_id, season_year)
+            # Defensive dedupe: by api_id first; by normalized name only when it looks like a duplicate row.
+            seen_ids: set[int] = set()
+            seen_name_rows: dict[str, dict[str, Any]] = {}
+            deduped = []
+            for r in report or []:
+                pid = int(r.get("player_api_id") or 0)
+                nm = " ".join(str(r.get("name") or "").strip().split())
+                key = nm.lower()
+                if pid <= 0 or not nm:
+                    continue
+                if pid in seen_ids:
+                    continue
+                prev = seen_name_rows.get(key)
+                if prev is not None:
+                    same_pos = str(prev.get("position") or "").upper() == str(r.get("position") or "").upper()
+                    try:
+                        same_ovr = abs(float(prev.get("overall") or 0) - float(r.get("overall") or 0)) <= 1
+                    except Exception:
+                        same_ovr = False
+                    if same_pos and same_ovr:
+                        # Likely duplicate row/name collision; keep the earlier (already best-sorted) one.
+                        continue
+                seen_ids.add(pid)
+                rr = dict(r)
+                rr["name"] = nm
+                rr["position"] = str(rr.get("position") or "?").upper().strip() or "?"
+                deduped.append(rr)
+                seen_name_rows[key] = rr
+            report = deduped
             if not report:
                 await interaction.followup.send(embed=info_embed("Squad Morale", "No players found for this squad."), ephemeral=True)
                 return

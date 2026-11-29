@@ -397,14 +397,93 @@ class MoraleService:
 
     async def build_squad_morale_report(self, team_api_id: int, season: int) -> list[dict[str, Any]]:
         rows = await self.db.fetchall(
-            "SELECT api_id, name, position, overall, team_api_id FROM players WHERE team_api_id=? AND season=? ORDER BY overall DESC, name ASC",
+            """
+            SELECT
+                p.api_id,
+                COALESCE(NULLIF(TRIM(p.name), ''), NULLIF(TRIM(pcs.name), ''), '') AS name,
+                p.position,
+                p.overall,
+                p.team_api_id,
+                p.updated_at
+            FROM players p
+            LEFT JOIN (
+                SELECT player_api_id, MAX(name) AS name
+                FROM player_career_stats
+                GROUP BY player_api_id
+            ) pcs ON pcs.player_api_id = p.api_id
+            WHERE p.team_api_id=? AND p.season=?
+            ORDER BY COALESCE(p.overall, 0) DESC, COALESCE(NULLIF(TRIM(p.name), ''), NULLIF(TRIM(pcs.name), ''), '') ASC, p.api_id ASC
+            """,
             (int(team_api_id), int(season)),
         )
         players = [dict(r) for r in rows]
-        ids = [int(p.get("api_id") or 0) for p in players if p.get("api_id")]
-        morale_map = await self.get_many(ids)
-        report = []
+
+        # Dedupe by api_id (keep best/most recent row) and by normalized name as safety.
+        dedup: dict[int, dict[str, Any]] = {}
         for p in players:
+            pid = int(p.get("api_id") or 0)
+            if pid <= 0:
+                continue
+            raw_name = str(p.get("name") or "").strip()
+            raw_name = " ".join(raw_name.split())
+            if not raw_name:
+                continue
+            prev = dedup.get(pid)
+            if prev is None:
+                dedup[pid] = p
+                continue
+            # Prefer row with higher overall, then newer updated_at, then longer name
+            p_ovr = float(p.get("overall") or 0)
+            prev_ovr = float(prev.get("overall") or 0)
+            p_upd = str(p.get("updated_at") or "")
+            prev_upd = str(prev.get("updated_at") or "")
+            if p_ovr > prev_ovr or (p_ovr == prev_ovr and p_upd > prev_upd) or (p_ovr == prev_ovr and p_upd == prev_upd and len(raw_name) > len(str(prev.get("name") or ""))):
+                dedup[pid] = p
+
+        cleaned_players = []
+        name_seen_map: dict[str, list[dict[str, Any]]] = {}
+        for pid, p in dedup.items():
+            raw_name = str(p.get("name") or "").strip()
+            raw_name = " ".join(raw_name.split())
+            norm = raw_name.lower()
+            if not norm or norm in {"unknown", "none", "null", "n/a"}:
+                continue
+            if norm.isdigit():
+                continue
+
+            p["_clean_name"] = raw_name
+            prevs = name_seen_map.get(norm, [])
+            is_dup = False
+            for prev_same in prevs:
+                same_pos = str(prev_same.get("position") or "").upper() == str(p.get("position") or "").upper()
+                try:
+                    same_ovr = abs(float(prev_same.get("overall") or 0) - float(p.get("overall") or 0)) <= 1
+                except Exception:
+                    same_ovr = False
+                if same_pos and same_ovr:
+                    # Likely duplicate row for the same player; keep the better one.
+                    prev_ovr = float(prev_same.get("overall") or 0)
+                    cur_ovr = float(p.get("overall") or 0)
+                    prev_upd = str(prev_same.get("updated_at") or "")
+                    cur_upd = str(p.get("updated_at") or "")
+                    if cur_ovr > prev_ovr or (cur_ovr == prev_ovr and cur_upd > prev_upd):
+                        cleaned_players = [x for x in cleaned_players if int(x.get("api_id") or 0) != int(prev_same.get("api_id") or 0)]
+                        cleaned_players.append(p)
+                        name_seen_map[norm] = [x if int(x.get("api_id") or 0) != int(prev_same.get("api_id") or 0) else p for x in prevs]
+                    is_dup = True
+                    break
+            if is_dup:
+                continue
+
+            cleaned_players.append(p)
+            name_seen_map.setdefault(norm, []).append(p)
+
+        cleaned_players.sort(key=lambda x: (-float(x.get("overall") or 0), str(x.get("_clean_name") or "").lower(), int(x.get("api_id") or 0)))
+
+        ids = list(dict.fromkeys(int(p.get("api_id") or 0) for p in cleaned_players if int(p.get("api_id") or 0) > 0))
+        morale_map = await self.get_many(ids) if ids else {}
+        report = []
+        for p in cleaned_players:
             pid = int(p.get("api_id") or 0)
             m = morale_map.get(pid) or {"morale": 50, "trend": "stable", "reason": "Neutral"}
             morale_val = clamp_morale(m.get("morale", 50))
@@ -418,8 +497,8 @@ class MoraleService:
                 concern = None
             report.append({
                 "player_api_id": pid,
-                "name": p.get("name") or "Unknown",
-                "position": p.get("position") or "?",
+                "name": str(p.get("_clean_name") or p.get("name") or "Unknown").strip(),
+                "position": str(p.get("position") or "?").upper(),
                 "overall": p.get("overall"),
                 "morale": morale_val,
                 "level": morale_level(morale_val),
