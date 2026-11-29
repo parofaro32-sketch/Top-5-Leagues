@@ -1767,6 +1767,81 @@ class SimCog(commands.Cog):
         }
         ROUTINE_GAP_MINUTES = 7  # show routine play at most every ~7 minutes
 
+        def _split_llm_commentary_blocks(raw: str) -> list[str]:
+            t = str(raw or "").strip()
+            if not t:
+                return []
+            # Keep code fences and markdown tables atomic; split other content by blank lines.
+            lines = t.splitlines()
+            blocks: list[str] = []
+            i = 0
+            while i < len(lines):
+                line = lines[i]
+                if line.strip().startswith("```"):
+                    fence = [line]
+                    i += 1
+                    while i < len(lines):
+                        fence.append(lines[i])
+                        if lines[i].strip().startswith("```"):
+                            i += 1
+                            break
+                        i += 1
+                    blocks.append("\n".join(fence).strip())
+                    continue
+                if line.lstrip().startswith("|"):
+                    table = [line]
+                    i += 1
+                    while i < len(lines) and lines[i].lstrip().startswith("|"):
+                        table.append(lines[i])
+                        i += 1
+                    blocks.append("\n".join(table).strip())
+                    continue
+                para: list[str] = []
+                while i < len(lines):
+                    ln = lines[i]
+                    if not ln.strip():
+                        break
+                    if ln.strip().startswith("```") or ln.lstrip().startswith("|"):
+                        break
+                    para.append(ln)
+                    i += 1
+                if para:
+                    blocks.append("\n".join(para).strip())
+                while i < len(lines) and not lines[i].strip():
+                    i += 1
+            # Further split large non-table blocks by single lines for better pacing
+            out: list[str] = []
+            for b in blocks:
+                if not b:
+                    continue
+                if b.lstrip().startswith("|") or b.strip().startswith("```") or len(b) <= 350:
+                    out.append(b)
+                else:
+                    # split by lines but keep short lines grouped
+                    cur = ""
+                    for ln in b.splitlines():
+                        ln2 = ln.rstrip()
+                        if not ln2.strip():
+                            continue
+                        cand = ln2 if not cur else cur + "\n" + ln2
+                        if len(cand) <= 350:
+                            cur = cand
+                        else:
+                            if cur:
+                                out.append(cur.strip())
+                            cur = ln2
+                    if cur:
+                        out.append(cur.strip())
+            # Final clamp to Discord limit
+            final: list[str] = []
+            for b in out:
+                if len(b) <= 1900:
+                    final.append(b)
+                else:
+                    for j in range(0, len(b), 1900):
+                        final.append(b[j:j+1900])
+            return [x for x in final if x and x.strip()]
+
         sent = 0
         silent = 0
         skipped = 0
@@ -1838,10 +1913,12 @@ class SimCog(commands.Cog):
                             narrative = narrative + f" **({scoreline})**"
                     msg = f"- **{mtxt}** — {narrative}\n  * *(Goal: {scorer} | Assist: {assist_txt})*"
                     await channel.send(_clamp(msg, 1900))
+                    sent += 1
                     if et in {"goal", "penalty_scored"}:
+                        if delay and delay > 0:
+                            await asyncio.sleep(max(3.0, float(delay or 3.0)))
                         banner = f"# ⚽ {home_name.upper()} {hs}-{as_} {away_name.upper()}"
                         await channel.send(_clamp(banner, 1900))
-                    sent += 1
                 elif et == "substitution" and state is not None:
                     minute = int(ev.get("minute", getattr(state, "minute", 0)) or 0)
                     extra = int(ev.get("extra_minute", getattr(state, "extra_minute", 0)) or 0)
@@ -1878,14 +1955,26 @@ class SimCog(commands.Cog):
                     # bot/AI tactical changes are intentionally not revealed
 
                 else:
+                    if et == "llm_commentary":
+                        pieces = _split_llm_commentary_blocks(str(text))
+                        if not pieces:
+                            pieces = [str(text)]
+                        for pi, piece in enumerate(pieces):
+                            try:
+                                await channel.send(_clamp(piece, 1900))
+                                sent += 1
+                            except Exception:
+                                logger.exception("Failed to send LLM commentary piece")
+                            await asyncio.sleep(max(3.0, float(delay or 3.0)))
+                        continue
                     await channel.send(_clamp(str(text), 1900))
                     sent += 1
             except Exception:
                 logger.exception("Failed to send match event message")
 
-            # Normal pacing for shown events.
+            # Normal pacing for shown events (minimum 3s when pacing is enabled).
             if delay and delay > 0:
-                await asyncio.sleep(float(delay))
+                await asyncio.sleep(max(3.0, float(delay)))
 
         logger.info("MATCH_FLOW send_events_live done match_id=%s total=%s sent=%s silent=%s skipped=%s", match_id, len(events), sent, silent, skipped)
 
