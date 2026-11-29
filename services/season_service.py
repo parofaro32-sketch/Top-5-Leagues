@@ -732,12 +732,24 @@ class SeasonService:
             out = []
             for p in squad:
                 attrs = p.get("attributes") or {}
-                out.append(Player(api_id=int(p["api_id"]), name=p.get("name", "Unknown"), team_api_id=int(team_api_id),
-                                  position=p.get("position","MID"), detailed_position=p.get("detailed_position"), number=p.get("number"),
-                                  age=p.get("age"), nationality=p.get("nationality"), injured=bool(p.get("injured")),
-                                  photo=p.get("photo"), height_cm=p.get("height_cm"), weight_kg=p.get("weight_kg"), preferred_foot=p.get("preferred_foot"),
-                                  overall=float(p.get("overall") or 65), potential=float(p.get("potential") or p.get("overall") or 70),
-                                  attributes=PlayerAttributes.from_dict(attrs), raw=p))
+                raw_alt = p.get("alt_positions") or p.get("alternative_positions") or p.get("secondary_positions") or []
+                if isinstance(raw_alt, str):
+                    raw_alt = [x.strip() for x in raw_alt.split(",") if x.strip()]
+                alt_positions = [str(x).strip() for x in raw_alt if str(x).strip()] if isinstance(raw_alt, list) else []
+                out.append(Player(
+                    api_id=int(p["api_id"]),
+                    name=p.get("name", "Unknown"),
+                    team_api_id=int(team_api_id),
+                    position=p.get("position", "MID"),
+                    detailed_position=p.get("detailed_position"),
+                    alt_positions=alt_positions,
+                    number=p.get("number"),
+                    age=p.get("age"),
+                    nationality=p.get("nationality"),
+                    injured=bool(p.get("injured")),
+                    photo=p.get("photo"),
+                    attributes=PlayerAttributes.from_dict(attrs),
+                ))
             return out
 
         home_players = to_players(home_squad, ht.api_id)
@@ -1504,6 +1516,27 @@ class SeasonService:
             if my_claim and int(my_claim.get("team_api_id") or 0) != tid:
                 return {"ok": False, "reason": "user_already_has_team", "team": {"team_name": tname, "team_api_id": tid, "league_key": lk}, "season_id": None, "current_team": {"team_name": my_claim.get("team_name"), "team_api_id": my_claim.get("team_api_id"), "league_key": my_claim.get("league_key")}}
             claim = await self._upsert_team_claim(guild_id=guild_id, league_key=lk, team_api_id=tid, team_name=tname, short_name=resolved.get("short_name") or resolved.get("code"), logo=resolved.get("logo"), user_id=user_id)
+            # Best-effort sync into any season that contains this team (active or not)
+            try:
+                now_sync = utc_now_iso()
+                seasons_all = await self.list_seasons(guild_id=guild_id, status=None)
+                if guild_id is not None:
+                    seasons_all += await self.list_seasons(guild_id=None, status=None)
+                seen_sid = set()
+                for _s in seasons_all:
+                    _sid = str(_s.get("id") or "")
+                    if not _sid or _sid in seen_sid:
+                        continue
+                    seen_sid.add(_sid)
+                    try:
+                        await self.db.execute(
+                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND (manager_user_id IS NULL OR manager_user_id=0)",
+                            (int(user_id), now_sync, _sid, int(tid)),
+                        )
+                    except Exception:
+                        pass
+            except Exception:
+                pass
             team_obj = {"team_name": tname, "team_api_id": tid, "league_key": lk, "manager_user_id": user_id, "short_name": resolved.get("short_name") or resolved.get("code"), "logo": resolved.get("logo")}
             return {"ok": True, "already_claimed_by_you": False, "team": team_obj, "season_id": None, "season": None, "claim": claim}
 
@@ -1817,47 +1850,77 @@ class SeasonService:
 
     async def get_fixture_managers(self, season_id: str, fixture: dict[str, Any]) -> dict[str, int | None]:
         """Return manager user IDs for home/away if claimed in this season (falls back to team_claims)."""
-        home_id = int(fixture.get("home_team_api_id") or 0)
-        away_id = int(fixture.get("away_team_api_id") or 0)
+        def _norm_mgr(v: Any) -> int | None:
+            if v is None:
+                return None
+            try:
+                iv = int(v)
+            except Exception:
+                return None
+            return iv if iv > 0 else None
+
+        home_id = int(fixture.get("home_team_api_id") or fixture.get("home_team_id") or 0)
+        away_id = int(fixture.get("away_team_api_id") or fixture.get("away_team_id") or 0)
         home_row = await self.get_season_team(season_id, home_id) if home_id else None
         away_row = await self.get_season_team(season_id, away_id) if away_id else None
-        home_mgr = home_row.get("manager_user_id") if home_row else None
-        away_mgr = away_row.get("manager_user_id") if away_row else None
+        home_mgr = _norm_mgr(home_row.get("manager_user_id")) if home_row else None
+        away_mgr = _norm_mgr(away_row.get("manager_user_id")) if away_row else None
+        sources: dict[str, str | None] = {"home": "season_teams" if home_mgr is not None else None, "away": "season_teams" if away_mgr is not None else None}
 
-        # Fallback: team_claims (season-independent claims may not be synced into season_teams)
-        if (home_mgr is None or away_mgr is None):
-            season = await self.get_season(str(season_id))
-            guild_id = (season or {}).get("guild_id")
-            league_key = str((fixture.get("league_key") or (season or {}).get("league_key") or ""))
-            if home_mgr is None and home_id:
-                home_mgr = await self._get_claim_user_for_team(guild_id=guild_id, league_key=league_key, team_api_id=home_id)
-                # Best-effort sync back to season_teams for consistency
-                if home_mgr is not None and home_row is not None:
-                    try:
+        season = await self.get_season(str(season_id))
+        guild_id = (season or {}).get("guild_id")
+        league_key = str((fixture.get("league_key") or (season or {}).get("league_key") or ""))
+
+        async def _resolve_side(team_id: int, row: dict[str, Any] | None, current_mgr: int | None, side: str):
+            mgr = _norm_mgr(current_mgr)
+            if mgr is not None or not team_id:
+                return mgr, row
+            # 1) team_claims fallback (robust, league/guild permissive)
+            try:
+                mgr = _norm_mgr(await self._get_claim_user_for_team(guild_id=guild_id, league_key=league_key, team_api_id=team_id))
+            except Exception:
+                mgr = None
+            if mgr is not None:
+                sources[side] = "team_claims"
+            # 2) opportunistic sync into season_teams
+            if mgr is not None:
+                try:
+                    now = utc_now_iso()
+                    if row is not None:
                         await self.db.execute(
-                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND manager_user_id IS NULL",
-                            (int(home_mgr), utc_now_iso(), str(season_id), int(home_id)),
+                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND (manager_user_id IS NULL OR manager_user_id=0)",
+                            (int(mgr), now, str(season_id), int(team_id)),
                         )
-                        home_row = await self.get_season_team(season_id, home_id) or home_row
-                    except Exception:
-                        pass
-            if away_mgr is None and away_id:
-                away_mgr = await self._get_claim_user_for_team(guild_id=guild_id, league_key=league_key, team_api_id=away_id)
-                if away_mgr is not None and away_row is not None:
-                    try:
-                        await self.db.execute(
-                            "UPDATE season_teams SET manager_user_id=?, is_user_controlled=1, updated_at=? WHERE season_id=? AND team_api_id=? AND manager_user_id IS NULL",
-                            (int(away_mgr), utc_now_iso(), str(season_id), int(away_id)),
-                        )
-                        away_row = await self.get_season_team(season_id, away_id) or away_row
-                    except Exception:
-                        pass
+                    row = await self.get_season_team(season_id, team_id) or row
+                except Exception:
+                    pass
+            # 3) last-resort: any claim for this team_api_id (ignore guild/league entirely)
+            if mgr is None:
+                try:
+                    r2 = await self.db.fetchone(
+                        "SELECT user_id FROM team_claims WHERE team_api_id=? AND user_id IS NOT NULL AND user_id > 0 ORDER BY updated_at DESC LIMIT 1",
+                        (int(team_id),),
+                    )
+                    if r2:
+                        mgr = _norm_mgr(dict(r2).get("user_id"))
+                        if mgr is not None:
+                            sources[side] = "team_claims_any"
+                except Exception:
+                    pass
+            return mgr, row
+
+        home_mgr, home_row = await _resolve_side(home_id, home_row, home_mgr, "home")
+        away_mgr, away_row = await _resolve_side(away_id, away_row, away_mgr, "away")
 
         return {
             "home_manager_id": int(home_mgr) if home_mgr is not None else None,
             "away_manager_id": int(away_mgr) if away_mgr is not None else None,
             "home_team": home_row,
             "away_team": away_row,
+            "home_team_api_id": home_id,
+            "away_team_api_id": away_id,
+            "home_source": sources.get("home"),
+            "away_source": sources.get("away"),
         }
 
     async def get_user_team_in_active_season(self, guild_id: int | None, user_id: int, league_key: str | None = None) -> dict[str, Any] | None:

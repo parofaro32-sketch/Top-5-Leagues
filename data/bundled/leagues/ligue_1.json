@@ -30,7 +30,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 900000
+          "market_value": 900000,
+          "alt_positions": []
         },
         {
           "api_id": 13370503,
@@ -52,7 +53,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         },
         {
           "api_id": 881394674,
@@ -74,7 +76,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371010,
@@ -96,7 +99,8 @@
           "status": "active",
           "injured": false,
           "wage": 97500,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 789847718,
@@ -118,7 +122,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 29250000
+          "market_value": 29250000,
+          "alt_positions": []
         },
         {
           "api_id": 796763829,
@@ -140,7 +145,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 722300494,
@@ -162,7 +168,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 705731883,
@@ -184,7 +191,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 856419966,
@@ -206,7 +214,8 @@
           "status": "active",
           "injured": false,
           "wage": 52500,
-          "market_value": 66000000
+          "market_value": 66000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370508,
@@ -228,7 +237,8 @@
           "status": "active",
           "injured": false,
           "wage": 97500,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370502,
@@ -250,7 +260,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 34500000
+          "market_value": 34500000,
+          "alt_positions": []
         },
         {
           "api_id": 805205638,
@@ -272,7 +283,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 63000000
+          "market_value": 63000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370516,
@@ -294,7 +306,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 883053235,
@@ -316,7 +329,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 849879618,
@@ -338,7 +352,8 @@
           "status": "active",
           "injured": false,
           "wage": 46000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370505,
@@ -360,7 +375,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370506,
@@ -382,7 +398,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 785958556,
@@ -404,7 +421,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 791401214,
@@ -426,7 +444,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 54500000
+          "market_value": 54500000,
+          "alt_positions": []
         },
         {
           "api_id": 842830644,
@@ -448,7 +467,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 91500000
+          "market_value": 91500000,
+          "alt_positions": []
         },
         {
           "api_id": 851403865,
@@ -470,7 +490,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 76500000
+          "market_value": 76500000,
+          "alt_positions": []
         },
         {
           "api_id": 830131148,
@@ -492,7 +513,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 94000000
+          "market_value": 94000000,
+          "alt_positions": []
         },
         {
           "api_id": 891423236,
@@ -514,7 +536,8 @@
           "status": "active",
           "injured": false,
           "wage": 26000,
-          "market_value": 58500000
+          "market_value": 58500000,
+          "alt_positions": []
         },
         {
           "api_id": 13370512,
@@ -536,7 +559,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         }
       ]
     },
@@ -566,7 +590,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 740328786,
@@ -588,7 +613,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 193350181804,
@@ -610,7 +636,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371710,
@@ -632,7 +659,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 898392802,
@@ -654,7 +682,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 799351280,
@@ -676,7 +705,8 @@
           "status": "active",
           "injured": false,
           "wage": 20000,
-          "market_value": 11000000
+          "market_value": 11000000,
+          "alt_positions": []
         },
         {
           "api_id": 794918292,
@@ -698,7 +728,8 @@
           "status": "active",
           "injured": false,
           "wage": 45000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 851643866,
@@ -720,7 +751,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 600000
+          "market_value": 600000,
+          "alt_positions": []
         },
         {
           "api_id": 13371009,
@@ -742,7 +774,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 500000
+          "market_value": 500000,
+          "alt_positions": []
         },
         {
           "api_id": 885621354,
@@ -764,7 +797,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 30500000
+          "market_value": 30500000,
+          "alt_positions": []
         },
         {
           "api_id": 716055605,
@@ -786,7 +820,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371705,
@@ -808,7 +843,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 749349154,
@@ -830,7 +866,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 888757801,
@@ -852,7 +889,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 125000
+          "market_value": 125000,
+          "alt_positions": []
         },
         {
           "api_id": 758812784,
@@ -874,7 +912,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 64500000
+          "market_value": 64500000,
+          "alt_positions": []
         },
         {
           "api_id": 773644486,
@@ -896,7 +935,8 @@
           "status": "active",
           "injured": false,
           "wage": 100000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 865466988,
@@ -918,7 +958,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 754164360,
@@ -940,7 +981,8 @@
           "status": "active",
           "injured": false,
           "wage": 18000,
-          "market_value": 48500000
+          "market_value": 48500000,
+          "alt_positions": []
         },
         {
           "api_id": 871627802,
@@ -962,7 +1004,8 @@
           "status": "active",
           "injured": false,
           "wage": 29000,
-          "market_value": 50500000
+          "market_value": 50500000,
+          "alt_positions": []
         },
         {
           "api_id": 722356010,
@@ -984,7 +1027,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 59000000
+          "market_value": 59000000,
+          "alt_positions": []
         },
         {
           "api_id": 741282649,
@@ -1006,7 +1050,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 75500000
+          "market_value": 75500000,
+          "alt_positions": []
         },
         {
           "api_id": 794528502,
@@ -1028,7 +1073,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 98500000
+          "market_value": 98500000,
+          "alt_positions": []
         },
         {
           "api_id": 840790307,
@@ -1050,7 +1096,8 @@
           "status": "active",
           "injured": false,
           "wage": 20000,
-          "market_value": 69000000
+          "market_value": 69000000,
+          "alt_positions": []
         },
         {
           "api_id": 862298194,
@@ -1072,7 +1119,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 886412801,
@@ -1094,7 +1142,8 @@
           "status": "active",
           "injured": false,
           "wage": 20000,
-          "market_value": 67000000
+          "market_value": 67000000,
+          "alt_positions": []
         },
         {
           "api_id": 891962600,
@@ -1116,7 +1165,8 @@
           "status": "active",
           "injured": false,
           "wage": 35000,
-          "market_value": 58500000
+          "market_value": 58500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371704,
@@ -1138,7 +1188,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 700857691,
@@ -1160,7 +1211,8 @@
           "status": "active",
           "injured": false,
           "wage": 48000,
-          "market_value": 800000
+          "market_value": 800000,
+          "alt_positions": []
         },
         {
           "api_id": 967541758,
@@ -1182,7 +1234,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 982687450,
@@ -1204,7 +1257,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 962348519,
@@ -1226,7 +1280,8 @@
           "status": "active",
           "injured": false,
           "wage": 26000,
-          "market_value": 57000000
+          "market_value": 57000000,
+          "alt_positions": []
         },
         {
           "api_id": 964664696,
@@ -1248,7 +1303,8 @@
           "status": "active",
           "injured": false,
           "wage": 19000,
-          "market_value": 48250000
+          "market_value": 48250000,
+          "alt_positions": []
         },
         {
           "api_id": 992265040,
@@ -1270,7 +1326,8 @@
           "status": "active",
           "injured": false,
           "wage": 18500,
-          "market_value": 54500000
+          "market_value": 54500000,
+          "alt_positions": []
         },
         {
           "api_id": 970100825,
@@ -1292,7 +1349,8 @@
           "status": "active",
           "injured": false,
           "wage": 19500,
-          "market_value": 63500000
+          "market_value": 63500000,
+          "alt_positions": []
         },
         {
           "api_id": 984152197,
@@ -1314,7 +1372,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         }
       ]
     },
@@ -1344,7 +1403,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 770225552,
@@ -1366,7 +1426,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 873876053,
@@ -1388,7 +1449,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370403,
@@ -1410,7 +1472,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 53000000
+          "market_value": 53000000,
+          "alt_positions": []
         },
         {
           "api_id": 707329105,
@@ -1432,7 +1495,8 @@
           "status": "active",
           "injured": false,
           "wage": 48000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 788269376,
@@ -1454,7 +1518,8 @@
           "status": "active",
           "injured": false,
           "wage": 45000,
-          "market_value": 64000000
+          "market_value": 64000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370410,
@@ -1476,7 +1541,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 767633128,
@@ -1498,7 +1564,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 100000
+          "market_value": 100000,
+          "alt_positions": []
         },
         {
           "api_id": 852702719,
@@ -1520,7 +1587,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370406,
@@ -1542,7 +1610,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 13370811,
@@ -1564,7 +1633,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 887749569,
@@ -1586,7 +1656,8 @@
           "status": "active",
           "injured": false,
           "wage": 19000,
-          "market_value": 56000000
+          "market_value": 56000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370416,
@@ -1608,7 +1679,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 849473017,
@@ -1630,7 +1702,8 @@
           "status": "active",
           "injured": false,
           "wage": 34000,
-          "market_value": 600000
+          "market_value": 600000,
+          "alt_positions": []
         },
         {
           "api_id": 13370415,
@@ -1652,7 +1725,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370418,
@@ -1674,7 +1748,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 829539290,
@@ -1696,7 +1771,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 835788359,
@@ -1718,7 +1794,8 @@
           "status": "active",
           "injured": false,
           "wage": 26000,
-          "market_value": 33250000
+          "market_value": 33250000,
+          "alt_positions": []
         },
         {
           "api_id": 866352972,
@@ -1740,7 +1817,8 @@
           "status": "active",
           "injured": false,
           "wage": 24000,
-          "market_value": 61500000
+          "market_value": 61500000,
+          "alt_positions": []
         },
         {
           "api_id": 837032576,
@@ -1762,7 +1840,8 @@
           "status": "active",
           "injured": false,
           "wage": 28000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 885063550,
@@ -1784,7 +1863,8 @@
           "status": "active",
           "injured": false,
           "wage": 16000,
-          "market_value": 9400000
+          "market_value": 9400000,
+          "alt_positions": []
         },
         {
           "api_id": 742329617,
@@ -1806,7 +1886,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 800000
+          "market_value": 800000,
+          "alt_positions": []
         },
         {
           "api_id": 13370407,
@@ -1828,7 +1909,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 777192447,
@@ -1850,7 +1932,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 951895587,
@@ -1872,7 +1955,8 @@
           "status": "active",
           "injured": false,
           "wage": 24000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 955819432,
@@ -1894,7 +1978,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 77500000
+          "market_value": 77500000,
+          "alt_positions": []
         }
       ]
     },
@@ -1924,7 +2009,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 797767075,
@@ -1946,7 +2032,8 @@
           "status": "active",
           "injured": false,
           "wage": 90000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 880089582,
@@ -1968,7 +2055,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 764337611,
@@ -1990,7 +2078,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 843249225,
@@ -2012,7 +2101,8 @@
           "status": "active",
           "injured": false,
           "wage": 49000,
-          "market_value": 29500000
+          "market_value": 29500000,
+          "alt_positions": []
         },
         {
           "api_id": 852029035,
@@ -2034,7 +2124,8 @@
           "status": "active",
           "injured": false,
           "wage": 90000,
-          "market_value": 5500000
+          "market_value": 5500000,
+          "alt_positions": []
         },
         {
           "api_id": 709290524,
@@ -2056,7 +2147,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 714805159,
@@ -2078,7 +2170,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 895642642,
@@ -2100,7 +2193,8 @@
           "status": "active",
           "injured": false,
           "wage": 90000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 744055402,
@@ -2122,7 +2216,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 225000
+          "market_value": 225000,
+          "alt_positions": []
         },
         {
           "api_id": 833857968,
@@ -2144,7 +2239,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 58500000
+          "market_value": 58500000,
+          "alt_positions": []
         },
         {
           "api_id": 895290199,
@@ -2166,7 +2262,8 @@
           "status": "active",
           "injured": false,
           "wage": 50000,
-          "market_value": 57000000
+          "market_value": 57000000,
+          "alt_positions": []
         },
         {
           "api_id": 748267464,
@@ -2188,7 +2285,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 200000
+          "market_value": 200000,
+          "alt_positions": []
         },
         {
           "api_id": 886096733,
@@ -2210,7 +2308,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 72500000
+          "market_value": 72500000,
+          "alt_positions": []
         },
         {
           "api_id": 729400393,
@@ -2232,7 +2331,8 @@
           "status": "active",
           "injured": false,
           "wage": 77500,
-          "market_value": 700000
+          "market_value": 700000,
+          "alt_positions": []
         },
         {
           "api_id": 844862975,
@@ -2254,7 +2354,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 4500000
+          "market_value": 4500000,
+          "alt_positions": []
         },
         {
           "api_id": 763923817,
@@ -2276,7 +2377,8 @@
           "status": "active",
           "injured": false,
           "wage": 40000,
-          "market_value": 62000000
+          "market_value": 62000000,
+          "alt_positions": []
         },
         {
           "api_id": 831635396,
@@ -2298,7 +2400,8 @@
           "status": "active",
           "injured": false,
           "wage": 46000,
-          "market_value": 77500000
+          "market_value": 77500000,
+          "alt_positions": []
         },
         {
           "api_id": 845416708,
@@ -2320,7 +2423,8 @@
           "status": "active",
           "injured": false,
           "wage": 48000,
-          "market_value": 900000
+          "market_value": 900000,
+          "alt_positions": []
         },
         {
           "api_id": 729698079,
@@ -2342,7 +2446,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 738185333,
@@ -2364,7 +2469,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 100000
+          "market_value": 100000,
+          "alt_positions": []
         },
         {
           "api_id": 832260801,
@@ -2386,7 +2492,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 400000
+          "market_value": 400000,
+          "alt_positions": []
         },
         {
           "api_id": 870079631,
@@ -2408,7 +2515,8 @@
           "status": "active",
           "injured": false,
           "wage": 27000,
-          "market_value": 300000
+          "market_value": 300000,
+          "alt_positions": []
         },
         {
           "api_id": 916501344,
@@ -2430,7 +2538,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         },
         {
           "api_id": 968080074,
@@ -2452,7 +2561,8 @@
           "status": "active",
           "injured": false,
           "wage": 80000,
-          "market_value": 600000
+          "market_value": 600000,
+          "alt_positions": []
         },
         {
           "api_id": 9006019002,
@@ -2474,7 +2584,8 @@
           "status": "active",
           "injured": false,
           "wage": 27000,
-          "market_value": 34500000
+          "market_value": 34500000,
+          "alt_positions": []
         },
         {
           "api_id": 969327648,
@@ -2496,7 +2607,8 @@
           "status": "active",
           "injured": false,
           "wage": 19500,
-          "market_value": 56000000
+          "market_value": 56000000,
+          "alt_positions": []
         }
       ]
     },
@@ -2526,7 +2638,8 @@
           "status": "active",
           "injured": false,
           "wage": 33000,
-          "market_value": 17250000
+          "market_value": 17250000,
+          "alt_positions": []
         },
         {
           "api_id": 767454746,
@@ -2548,7 +2661,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 860801193,
@@ -2570,7 +2684,8 @@
           "status": "active",
           "injured": false,
           "wage": 52500,
-          "market_value": 18500000
+          "market_value": 18500000,
+          "alt_positions": []
         },
         {
           "api_id": 739692369,
@@ -2592,7 +2707,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 766779610,
@@ -2614,7 +2730,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 25250000
+          "market_value": 25250000,
+          "alt_positions": []
         },
         {
           "api_id": 866209630,
@@ -2636,7 +2753,8 @@
           "status": "active",
           "injured": false,
           "wage": 70000,
-          "market_value": 26750000
+          "market_value": 26750000,
+          "alt_positions": []
         },
         {
           "api_id": 754202011,
@@ -2658,7 +2776,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 29500000
+          "market_value": 29500000,
+          "alt_positions": []
         },
         {
           "api_id": 845529516,
@@ -2680,7 +2799,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 63500000
+          "market_value": 63500000,
+          "alt_positions": []
         },
         {
           "api_id": 728916530,
@@ -2702,7 +2822,8 @@
           "status": "active",
           "injured": false,
           "wage": 33000,
-          "market_value": 42250000
+          "market_value": 42250000,
+          "alt_positions": []
         },
         {
           "api_id": 800300628,
@@ -2724,7 +2845,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 776570329,
@@ -2746,7 +2868,8 @@
           "status": "active",
           "injured": false,
           "wage": 100000,
-          "market_value": 38000000
+          "market_value": 38000000,
+          "alt_positions": []
         },
         {
           "api_id": 893210616,
@@ -2768,7 +2891,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 44500000
+          "market_value": 44500000,
+          "alt_positions": []
         },
         {
           "api_id": 889317640,
@@ -2790,7 +2914,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 37500000
+          "market_value": 37500000,
+          "alt_positions": []
         },
         {
           "api_id": 877540200,
@@ -2812,7 +2937,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 250000
+          "market_value": 250000,
+          "alt_positions": []
         },
         {
           "api_id": 871938450,
@@ -2834,7 +2960,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 33250000
+          "market_value": 33250000,
+          "alt_positions": []
         },
         {
           "api_id": 706285514,
@@ -2856,7 +2983,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 883167008,
@@ -2878,7 +3006,8 @@
           "status": "active",
           "injured": false,
           "wage": 40000,
-          "market_value": 19250000
+          "market_value": 19250000,
+          "alt_positions": []
         },
         {
           "api_id": 835785418,
@@ -2900,7 +3029,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 34750000
+          "market_value": 34750000,
+          "alt_positions": []
         },
         {
           "api_id": 728878644,
@@ -2922,7 +3052,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 39750000
+          "market_value": 39750000,
+          "alt_positions": []
         },
         {
           "api_id": 818920062,
@@ -2944,7 +3075,8 @@
           "status": "active",
           "injured": false,
           "wage": 35000,
-          "market_value": 200000
+          "market_value": 200000,
+          "alt_positions": []
         },
         {
           "api_id": 881213449,
@@ -2966,7 +3098,8 @@
           "status": "active",
           "injured": false,
           "wage": 80000,
-          "market_value": 29750000
+          "market_value": 29750000,
+          "alt_positions": []
         },
         {
           "api_id": 844152032,
@@ -2988,7 +3121,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 49250000
+          "market_value": 49250000,
+          "alt_positions": []
         },
         {
           "api_id": 745736372,
@@ -3010,7 +3144,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 28250000
+          "market_value": 28250000,
+          "alt_positions": []
         },
         {
           "api_id": 829837321,
@@ -3032,7 +3167,8 @@
           "status": "active",
           "injured": false,
           "wage": 46000,
-          "market_value": 18750000
+          "market_value": 18750000,
+          "alt_positions": []
         },
         {
           "api_id": 778514800,
@@ -3054,7 +3190,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 37500000
+          "market_value": 37500000,
+          "alt_positions": []
         },
         {
           "api_id": 790930611,
@@ -3076,7 +3213,8 @@
           "status": "active",
           "injured": false,
           "wage": 15500,
-          "market_value": 9900000
+          "market_value": 9900000,
+          "alt_positions": []
         },
         {
           "api_id": 765834424,
@@ -3098,7 +3236,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 814040392,
@@ -3120,7 +3259,8 @@
           "status": "active",
           "injured": false,
           "wage": 70000,
-          "market_value": 30750000
+          "market_value": 30750000,
+          "alt_positions": []
         },
         {
           "api_id": 816854566,
@@ -3142,7 +3282,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 52500000
+          "market_value": 52500000,
+          "alt_positions": []
         },
         {
           "api_id": 951936033,
@@ -3164,7 +3305,8 @@
           "status": "active",
           "injured": false,
           "wage": 29000,
-          "market_value": 46000000
+          "market_value": 46000000,
+          "alt_positions": []
         }
       ]
     },
@@ -3194,7 +3336,8 @@
           "status": "active",
           "injured": false,
           "wage": 52500,
-          "market_value": 24750000
+          "market_value": 24750000,
+          "alt_positions": []
         },
         {
           "api_id": 13371608,
@@ -3216,7 +3359,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 812193235,
@@ -3238,7 +3382,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 733370476,
@@ -3260,7 +3405,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 69000000
+          "market_value": 69000000,
+          "alt_positions": []
         },
         {
           "api_id": 710631723,
@@ -3282,7 +3428,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 724233707,
@@ -3304,7 +3451,8 @@
           "status": "active",
           "injured": false,
           "wage": 170000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371615,
@@ -3326,7 +3474,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 834230198,
@@ -3348,7 +3497,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 704089960,
@@ -3370,7 +3520,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 736015065,
@@ -3392,7 +3543,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 42750000
+          "market_value": 42750000,
+          "alt_positions": []
         },
         {
           "api_id": 841613493,
@@ -3414,7 +3566,8 @@
           "status": "active",
           "injured": false,
           "wage": 205000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 867270286,
@@ -3436,7 +3589,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 17000000
+          "market_value": 17000000,
+          "alt_positions": []
         },
         {
           "api_id": 870598791,
@@ -3458,7 +3612,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 794170955,
@@ -3480,7 +3635,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371604,
@@ -3502,7 +3658,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 889325160,
@@ -3524,7 +3681,8 @@
           "status": "active",
           "injured": false,
           "wage": 170000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 789559041,
@@ -3546,7 +3704,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 795365179,
@@ -3568,7 +3727,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 757224414,
@@ -3590,7 +3750,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 789452615,
@@ -3612,7 +3773,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 400000
+          "market_value": 400000,
+          "alt_positions": []
         },
         {
           "api_id": 787469016,
@@ -3634,7 +3796,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 859320231,
@@ -3656,7 +3819,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 108500000
+          "market_value": 108500000,
+          "alt_positions": []
         },
         {
           "api_id": 875197291,
@@ -3678,7 +3842,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 84000000
+          "market_value": 84000000,
+          "alt_positions": []
         },
         {
           "api_id": 992903444,
@@ -3700,7 +3865,8 @@
           "status": "active",
           "injured": false,
           "wage": 225000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 980091060,
@@ -3722,7 +3888,8 @@
           "status": "active",
           "injured": false,
           "wage": 210000,
-          "market_value": 30000000
+          "market_value": 30000000,
+          "alt_positions": []
         },
         {
           "api_id": 986762540,
@@ -3744,7 +3911,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 956499522,
@@ -3766,7 +3934,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 22000000
+          "market_value": 22000000,
+          "alt_positions": []
         },
         {
           "api_id": 992227787,
@@ -3788,7 +3957,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 983636094,
@@ -3810,7 +3980,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 980121092,
@@ -3832,7 +4003,8 @@
           "status": "active",
           "injured": false,
           "wage": 27000,
-          "market_value": 64000000
+          "market_value": 64000000,
+          "alt_positions": []
         }
       ]
     },
@@ -3862,7 +4034,8 @@
           "status": "active",
           "injured": false,
           "wage": 205000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 802711957,
@@ -3884,7 +4057,8 @@
           "status": "active",
           "injured": false,
           "wage": 35000,
-          "market_value": 60500000
+          "market_value": 60500000,
+          "alt_positions": []
         },
         {
           "api_id": 859164880,
@@ -3906,7 +4080,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 713177691,
@@ -3928,7 +4103,8 @@
           "status": "active",
           "injured": false,
           "wage": 180000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 848038175,
@@ -3950,7 +4126,8 @@
           "status": "active",
           "injured": false,
           "wage": 175000,
-          "market_value": 4500000
+          "market_value": 4500000,
+          "alt_positions": []
         },
         {
           "api_id": 779969589,
@@ -3972,7 +4149,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 873329075,
@@ -3994,7 +4172,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 900000
+          "market_value": 900000,
+          "alt_positions": []
         },
         {
           "api_id": 762034396,
@@ -4016,7 +4195,8 @@
           "status": "active",
           "injured": false,
           "wage": 170000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371219,
@@ -4038,7 +4218,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 700412751,
@@ -4060,7 +4241,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371212,
@@ -4082,7 +4264,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 816755112,
@@ -4104,7 +4287,8 @@
           "status": "active",
           "injured": false,
           "wage": 180000,
-          "market_value": 17000000
+          "market_value": 17000000,
+          "alt_positions": []
         },
         {
           "api_id": 836753825,
@@ -4126,7 +4310,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371210,
@@ -4148,7 +4333,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371208,
@@ -4170,7 +4356,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 854979490,
@@ -4192,7 +4379,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 706348705,
@@ -4214,7 +4402,8 @@
           "status": "active",
           "injured": false,
           "wage": 52500,
-          "market_value": 200000
+          "market_value": 200000,
+          "alt_positions": []
         },
         {
           "api_id": 846791520,
@@ -4236,7 +4425,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 82500000
+          "market_value": 82500000,
+          "alt_positions": []
         },
         {
           "api_id": 700258292,
@@ -4258,7 +4448,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 805592028,
@@ -4280,7 +4471,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 71500000
+          "market_value": 71500000,
+          "alt_positions": []
         },
         {
           "api_id": 962036473,
@@ -4302,7 +4494,8 @@
           "status": "active",
           "injured": false,
           "wage": 180000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 957331551,
@@ -4324,7 +4517,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 28000000
+          "market_value": 28000000,
+          "alt_positions": []
         },
         {
           "api_id": 971241601,
@@ -4346,7 +4540,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 967243307,
@@ -4368,7 +4563,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 73500000
+          "market_value": 73500000,
+          "alt_positions": []
         },
         {
           "api_id": 965788104,
@@ -4390,7 +4586,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 976136460,
@@ -4412,7 +4609,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 50500000
+          "market_value": 50500000,
+          "alt_positions": []
         },
         {
           "api_id": 995373607,
@@ -4434,7 +4632,8 @@
           "status": "active",
           "injured": false,
           "wage": 35000,
-          "market_value": 70000000
+          "market_value": 70000000,
+          "alt_positions": []
         }
       ]
     },
@@ -4464,7 +4663,8 @@
           "status": "active",
           "injured": false,
           "wage": 33000,
-          "market_value": 17000000
+          "market_value": 17000000,
+          "alt_positions": []
         },
         {
           "api_id": 851342699,
@@ -4486,7 +4686,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 35750000
+          "market_value": 35750000,
+          "alt_positions": []
         },
         {
           "api_id": 737516662,
@@ -4508,7 +4709,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 843546219,
@@ -4530,7 +4732,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 745356211,
@@ -4552,7 +4755,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 779719730,
@@ -4574,7 +4778,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 851995189,
@@ -4596,7 +4801,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 37000000
+          "market_value": 37000000,
+          "alt_positions": []
         },
         {
           "api_id": 843106064,
@@ -4618,7 +4824,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 886653603,
@@ -4640,7 +4847,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 882822895,
@@ -4662,7 +4870,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         },
         {
           "api_id": 832012164,
@@ -4684,7 +4893,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 863804855,
@@ -4706,7 +4916,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 300000
+          "market_value": 300000,
+          "alt_positions": []
         },
         {
           "api_id": 829210666,
@@ -4728,7 +4939,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 839523737,
@@ -4750,7 +4962,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 788906595,
@@ -4772,7 +4985,8 @@
           "status": "active",
           "injured": false,
           "wage": 62500,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 783300884,
@@ -4794,7 +5008,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 30500000
+          "market_value": 30500000,
+          "alt_positions": []
         },
         {
           "api_id": 888830191,
@@ -4816,7 +5031,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 863920736,
@@ -4838,7 +5054,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 844854734,
@@ -4860,7 +5077,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 800838555,
@@ -4882,7 +5100,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 800665138,
@@ -4904,7 +5123,8 @@
           "status": "active",
           "injured": false,
           "wage": 38000,
-          "market_value": 50000000
+          "market_value": 50000000,
+          "alt_positions": []
         },
         {
           "api_id": 850635716,
@@ -4926,7 +5146,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 83000000
+          "market_value": 83000000,
+          "alt_positions": []
         },
         {
           "api_id": 890701694,
@@ -4948,7 +5169,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 37250000
+          "market_value": 37250000,
+          "alt_positions": []
         },
         {
           "api_id": 800996337,
@@ -4970,7 +5192,8 @@
           "status": "active",
           "injured": false,
           "wage": 60000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 708453937,
@@ -4992,7 +5215,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 728188916,
@@ -5014,7 +5238,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 964309921,
@@ -5036,7 +5261,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 73500000
+          "market_value": 73500000,
+          "alt_positions": []
         }
       ]
     },
@@ -5066,7 +5292,8 @@
           "status": "active",
           "injured": false,
           "wage": 225000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 735952819,
@@ -5088,7 +5315,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 13000000
+          "market_value": 13000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371307,
@@ -5110,7 +5338,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371313,
@@ -5132,7 +5361,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371317,
@@ -5154,7 +5384,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371310,
@@ -5176,7 +5407,8 @@
           "status": "active",
           "injured": false,
           "wage": 240000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 704976202,
@@ -5198,7 +5430,8 @@
           "status": "active",
           "injured": false,
           "wage": 195000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370914,
@@ -5220,7 +5453,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 741117506,
@@ -5242,7 +5476,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371309,
@@ -5264,7 +5499,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 66500000
+          "market_value": 66500000,
+          "alt_positions": []
         },
         {
           "api_id": 875355784,
@@ -5286,7 +5522,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371305,
@@ -5308,7 +5545,8 @@
           "status": "active",
           "injured": false,
           "wage": 220000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 769700338,
@@ -5330,7 +5568,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 811075418,
@@ -5352,7 +5591,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371303,
@@ -5374,7 +5614,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 734451725,
@@ -5396,7 +5637,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 76500000
+          "market_value": 76500000,
+          "alt_positions": []
         },
         {
           "api_id": 741283993,
@@ -5418,7 +5660,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371302,
@@ -5440,7 +5683,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 848549756,
@@ -5462,7 +5706,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 801744253,
@@ -5484,7 +5729,8 @@
           "status": "active",
           "injured": false,
           "wage": 31000,
-          "market_value": 40250000
+          "market_value": 40250000,
+          "alt_positions": []
         },
         {
           "api_id": 888334311,
@@ -5506,7 +5752,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 763197032,
@@ -5528,7 +5775,8 @@
           "status": "active",
           "injured": false,
           "wage": 52500,
-          "market_value": 71500000
+          "market_value": 71500000,
+          "alt_positions": []
         },
         {
           "api_id": 834921567,
@@ -5550,7 +5798,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 960447304,
@@ -5572,7 +5821,8 @@
           "status": "active",
           "injured": false,
           "wage": 220000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 983814166,
@@ -5594,7 +5844,8 @@
           "status": "active",
           "injured": false,
           "wage": 185000,
-          "market_value": 30000000
+          "market_value": 30000000,
+          "alt_positions": []
         },
         {
           "api_id": 963297610,
@@ -5616,7 +5867,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 961322139,
@@ -5638,7 +5890,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 31750000
+          "market_value": 31750000,
+          "alt_positions": []
         },
         {
           "api_id": 962283678,
@@ -5660,7 +5913,8 @@
           "status": "active",
           "injured": false,
           "wage": 41000,
-          "market_value": 150000
+          "market_value": 150000,
+          "alt_positions": []
         },
         {
           "api_id": 966553826,
@@ -5682,7 +5936,8 @@
           "status": "active",
           "injured": false,
           "wage": 41000,
-          "market_value": 82000000
+          "market_value": 82000000,
+          "alt_positions": []
         },
         {
           "api_id": 994080289,
@@ -5704,7 +5959,8 @@
           "status": "active",
           "injured": false,
           "wage": 40000,
-          "market_value": 70500000
+          "market_value": 70500000,
+          "alt_positions": []
         }
       ]
     },
@@ -5734,7 +5990,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 786222194,
@@ -5756,7 +6013,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 760710498,
@@ -5778,7 +6036,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 4500000
+          "market_value": 4500000,
+          "alt_positions": []
         },
         {
           "api_id": 13370718,
@@ -5800,7 +6059,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370705,
@@ -5822,7 +6082,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 870138895,
@@ -5844,7 +6105,8 @@
           "status": "active",
           "injured": false,
           "wage": 200000,
-          "market_value": 35000000
+          "market_value": 35000000,
+          "alt_positions": []
         },
         {
           "api_id": 873245949,
@@ -5866,7 +6128,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 62500000
+          "market_value": 62500000,
+          "alt_positions": []
         },
         {
           "api_id": 13370710,
@@ -5888,7 +6151,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370711,
@@ -5910,7 +6174,8 @@
           "status": "active",
           "injured": false,
           "wage": 210000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370708,
@@ -5932,7 +6197,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 809063091,
@@ -5954,7 +6220,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 713404921,
@@ -5976,7 +6243,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 54500000
+          "market_value": 54500000,
+          "alt_positions": []
         },
         {
           "api_id": 718450130,
@@ -5998,7 +6266,8 @@
           "status": "active",
           "injured": false,
           "wage": 27000,
-          "market_value": 38000000
+          "market_value": 38000000,
+          "alt_positions": []
         },
         {
           "api_id": 794672949,
@@ -6020,7 +6289,8 @@
           "status": "active",
           "injured": false,
           "wage": 33000,
-          "market_value": 49000000
+          "market_value": 49000000,
+          "alt_positions": []
         },
         {
           "api_id": 886173777,
@@ -6042,7 +6312,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 45000000
+          "market_value": 45000000,
+          "alt_positions": []
         },
         {
           "api_id": 830145047,
@@ -6064,7 +6335,8 @@
           "status": "active",
           "injured": false,
           "wage": 43000,
-          "market_value": 47250000
+          "market_value": 47250000,
+          "alt_positions": []
         },
         {
           "api_id": 891051945,
@@ -6086,7 +6358,8 @@
           "status": "active",
           "injured": false,
           "wage": 35000,
-          "market_value": 59000000
+          "market_value": 59000000,
+          "alt_positions": []
         },
         {
           "api_id": 705032893,
@@ -6108,7 +6381,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 741408329,
@@ -6130,7 +6404,8 @@
           "status": "active",
           "injured": false,
           "wage": 14000,
-          "market_value": 4200000
+          "market_value": 4200000,
+          "alt_positions": []
         },
         {
           "api_id": 976174891,
@@ -6152,7 +6427,8 @@
           "status": "active",
           "injured": false,
           "wage": 220000,
-          "market_value": 28000000
+          "market_value": 28000000,
+          "alt_positions": []
         },
         {
           "api_id": 996475305,
@@ -6174,7 +6450,8 @@
           "status": "active",
           "injured": false,
           "wage": 190000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 992430428,
@@ -6196,7 +6473,8 @@
           "status": "active",
           "injured": false,
           "wage": 180000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 992589901,
@@ -6218,7 +6496,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 981738934,
@@ -6240,7 +6519,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 965731388,
@@ -6262,7 +6542,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 49500000
+          "market_value": 49500000,
+          "alt_positions": []
         }
       ]
     },
@@ -6292,7 +6573,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371108,
@@ -6314,7 +6596,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371110,
@@ -6336,7 +6619,8 @@
           "status": "active",
           "injured": false,
           "wage": 235000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 864902728,
@@ -6358,7 +6642,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 92500000
+          "market_value": 92500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371111,
@@ -6380,7 +6665,8 @@
           "status": "active",
           "injured": false,
           "wage": 220000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371116,
@@ -6402,7 +6688,8 @@
           "status": "active",
           "injured": false,
           "wage": 210000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 825829101,
@@ -6424,7 +6711,8 @@
           "status": "active",
           "injured": false,
           "wage": 175000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370618,
@@ -6446,7 +6734,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371105,
@@ -6468,7 +6757,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 80500000
+          "market_value": 80500000,
+          "alt_positions": []
         },
         {
           "api_id": 855756526,
@@ -6490,7 +6780,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 823572199,
@@ -6512,7 +6803,8 @@
           "status": "active",
           "injured": false,
           "wage": 175000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371102,
@@ -6534,7 +6826,8 @@
           "status": "active",
           "injured": false,
           "wage": 160000,
-          "market_value": 68000000
+          "market_value": 68000000,
+          "alt_positions": []
         },
         {
           "api_id": 860855894,
@@ -6556,7 +6849,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 68000000
+          "market_value": 68000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371115,
@@ -6578,7 +6872,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 787340643,
@@ -6600,7 +6895,8 @@
           "status": "active",
           "injured": false,
           "wage": 46000,
-          "market_value": 75000000
+          "market_value": 75000000,
+          "alt_positions": []
         },
         {
           "api_id": 814896909,
@@ -6622,7 +6918,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371109,
@@ -6644,7 +6941,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 754359169,
@@ -6666,7 +6964,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 766635495,
@@ -6688,7 +6987,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 853957312,
@@ -6710,7 +7010,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 852128164,
@@ -6732,7 +7033,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 85000000
+          "market_value": 85000000,
+          "alt_positions": []
         },
         {
           "api_id": 764253464,
@@ -6754,7 +7056,8 @@
           "status": "active",
           "injured": false,
           "wage": 31000,
-          "market_value": 73500000
+          "market_value": 73500000,
+          "alt_positions": []
         },
         {
           "api_id": 879442101,
@@ -6776,7 +7079,8 @@
           "status": "active",
           "injured": false,
           "wage": 37000,
-          "market_value": 82500000
+          "market_value": 82500000,
+          "alt_positions": []
         },
         {
           "api_id": 730987887,
@@ -6798,7 +7102,8 @@
           "status": "active",
           "injured": false,
           "wage": 31000,
-          "market_value": 75500000
+          "market_value": 75500000,
+          "alt_positions": []
         },
         {
           "api_id": 703529370,
@@ -6820,7 +7125,8 @@
           "status": "active",
           "injured": false,
           "wage": 40000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 798896359,
@@ -6842,7 +7148,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 998478960,
@@ -6864,7 +7171,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 998481030,
@@ -6886,7 +7194,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         }
       ]
     },
@@ -6916,7 +7225,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 855271267,
@@ -6938,7 +7248,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371510,
@@ -6960,7 +7271,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 828670437,
@@ -6982,7 +7294,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371512,
@@ -7004,7 +7317,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 13365816,
@@ -7026,7 +7340,8 @@
           "status": "active",
           "injured": false,
           "wage": 200000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371513,
@@ -7048,7 +7363,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 795416495,
@@ -7070,7 +7386,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 39500000
+          "market_value": 39500000,
+          "alt_positions": []
         },
         {
           "api_id": 829598334,
@@ -7092,7 +7409,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 735552463,
@@ -7114,7 +7432,8 @@
           "status": "active",
           "injured": false,
           "wage": 44000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370901,
@@ -7136,7 +7455,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 873910623,
@@ -7158,7 +7478,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 2600000
+          "market_value": 2600000,
+          "alt_positions": []
         },
         {
           "api_id": 855190761,
@@ -7180,7 +7501,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 1200000
+          "market_value": 1200000,
+          "alt_positions": []
         },
         {
           "api_id": 775833464,
@@ -7202,7 +7524,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 810184327,
@@ -7224,7 +7547,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 83000000
+          "market_value": 83000000,
+          "alt_positions": []
         },
         {
           "api_id": 849158662,
@@ -7246,7 +7570,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 97500000
+          "market_value": 97500000,
+          "alt_positions": []
         },
         {
           "api_id": 875545188,
@@ -7268,7 +7593,8 @@
           "status": "active",
           "injured": false,
           "wage": 47000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 841325895,
@@ -7290,7 +7616,8 @@
           "status": "active",
           "injured": false,
           "wage": 43000,
-          "market_value": 150000
+          "market_value": 150000,
+          "alt_positions": []
         },
         {
           "api_id": 741758508,
@@ -7312,7 +7639,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 753248541,
@@ -7334,7 +7662,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 68000000
+          "market_value": 68000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371505,
@@ -7356,7 +7685,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 59500000
+          "market_value": 59500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371502,
@@ -7378,7 +7708,8 @@
           "status": "active",
           "injured": false,
           "wage": 41000,
-          "market_value": 31000000
+          "market_value": 31000000,
+          "alt_positions": []
         },
         {
           "api_id": 760496248,
@@ -7400,7 +7731,8 @@
           "status": "active",
           "injured": false,
           "wage": 28000,
-          "market_value": 76000000
+          "market_value": 76000000,
+          "alt_positions": []
         },
         {
           "api_id": 873320740,
@@ -7422,7 +7754,8 @@
           "status": "active",
           "injured": false,
           "wage": 39000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371507,
@@ -7444,7 +7777,8 @@
           "status": "active",
           "injured": false,
           "wage": 160000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 755426258,
@@ -7466,7 +7800,8 @@
           "status": "active",
           "injured": false,
           "wage": 100000,
-          "market_value": 52500000
+          "market_value": 52500000,
+          "alt_positions": []
         },
         {
           "api_id": 974831905,
@@ -7488,7 +7823,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 970418684,
@@ -7510,7 +7846,8 @@
           "status": "active",
           "injured": false,
           "wage": 125000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 971542843,
@@ -7532,7 +7869,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 978798416,
@@ -7554,7 +7892,8 @@
           "status": "active",
           "injured": false,
           "wage": 26000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 951399582,
@@ -7576,7 +7915,8 @@
           "status": "active",
           "injured": false,
           "wage": 26000,
-          "market_value": 57500000
+          "market_value": 57500000,
+          "alt_positions": []
         }
       ]
     },
@@ -7606,7 +7946,8 @@
           "status": "active",
           "injured": false,
           "wage": 47000,
-          "market_value": 83000000
+          "market_value": 83000000,
+          "alt_positions": []
         },
         {
           "api_id": 796861780,
@@ -7628,7 +7969,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 728789862,
@@ -7650,7 +7992,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 804014358,
@@ -7672,7 +8015,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 758118455,
@@ -7694,7 +8038,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 765185224,
@@ -7716,7 +8061,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 87000000
+          "market_value": 87000000,
+          "alt_positions": []
         },
         {
           "api_id": 805870975,
@@ -7738,7 +8084,8 @@
           "status": "active",
           "injured": false,
           "wage": 200000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 794200019,
@@ -7760,7 +8107,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 841408310,
@@ -7782,7 +8130,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 193350488702,
@@ -7804,7 +8153,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 772043230,
@@ -7826,7 +8176,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 767725816,
@@ -7848,7 +8199,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 794199146,
@@ -7870,7 +8222,8 @@
           "status": "active",
           "injured": false,
           "wage": 40000,
-          "market_value": 73500000
+          "market_value": 73500000,
+          "alt_positions": []
         },
         {
           "api_id": 719460240,
@@ -7892,7 +8245,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 78500000
+          "market_value": 78500000,
+          "alt_positions": []
         },
         {
           "api_id": 827250714,
@@ -7914,7 +8268,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 717638829,
@@ -7936,7 +8291,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 849480513,
@@ -7958,7 +8314,8 @@
           "status": "active",
           "injured": false,
           "wage": 36000,
-          "market_value": 34500000
+          "market_value": 34500000,
+          "alt_positions": []
         },
         {
           "api_id": 13370615,
@@ -7980,7 +8337,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 805886927,
@@ -8002,7 +8360,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         },
         {
           "api_id": 735755372,
@@ -8024,7 +8383,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13367804,
@@ -8046,7 +8406,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 906033835,
@@ -8068,7 +8429,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 1800000
+          "market_value": 1800000,
+          "alt_positions": []
         },
         {
           "api_id": 913279651,
@@ -8090,7 +8452,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 933137701,
@@ -8112,7 +8475,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 4500000
+          "market_value": 4500000,
+          "alt_positions": []
         },
         {
           "api_id": 911721393,
@@ -8134,7 +8498,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         }
       ]
     },
@@ -8164,7 +8529,8 @@
           "status": "active",
           "injured": false,
           "wage": 390000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371409,
@@ -8186,7 +8552,8 @@
           "status": "active",
           "injured": false,
           "wage": 185000,
-          "market_value": 22000000
+          "market_value": 22000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371405,
@@ -8208,7 +8575,8 @@
           "status": "active",
           "injured": false,
           "wage": 350000,
-          "market_value": 28000000
+          "market_value": 28000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371411,
@@ -8230,7 +8598,8 @@
           "status": "active",
           "injured": false,
           "wage": 350000,
-          "market_value": 30000000
+          "market_value": 30000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371417,
@@ -8252,7 +8621,8 @@
           "status": "active",
           "injured": false,
           "wage": 445000,
-          "market_value": 100000000
+          "market_value": 100000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371419,
@@ -8274,7 +8644,8 @@
           "status": "active",
           "injured": false,
           "wage": 340000,
-          "market_value": 120000000
+          "market_value": 120000000,
+          "alt_positions": []
         },
         {
           "api_id": 826380444,
@@ -8296,7 +8667,8 @@
           "status": "active",
           "injured": false,
           "wage": 36000,
-          "market_value": 98500000
+          "market_value": 98500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371412,
@@ -8318,7 +8690,8 @@
           "status": "active",
           "injured": false,
           "wage": 445000,
-          "market_value": 140000000
+          "market_value": 140000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371406,
@@ -8340,7 +8713,8 @@
           "status": "active",
           "injured": false,
           "wage": 225000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 716966769,
@@ -8362,7 +8736,8 @@
           "status": "active",
           "injured": false,
           "wage": 185000,
-          "market_value": 35000000
+          "market_value": 35000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371415,
@@ -8384,7 +8759,8 @@
           "status": "active",
           "injured": false,
           "wage": 180000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 841265195,
@@ -8406,7 +8782,8 @@
           "status": "active",
           "injured": false,
           "wage": 405000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 783431491,
@@ -8428,7 +8805,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371413,
@@ -8450,7 +8828,8 @@
           "status": "active",
           "injured": false,
           "wage": 230000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 745063377,
@@ -8472,7 +8851,8 @@
           "status": "active",
           "injured": false,
           "wage": 285000,
-          "market_value": 30000000
+          "market_value": 30000000,
+          "alt_positions": []
         },
         {
           "api_id": 851638106,
@@ -8494,7 +8874,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 86000000
+          "market_value": 86000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371408,
@@ -8516,7 +8897,8 @@
           "status": "active",
           "injured": false,
           "wage": 405000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371414,
@@ -8538,7 +8920,8 @@
           "status": "active",
           "injured": false,
           "wage": 360000,
-          "market_value": 140000000
+          "market_value": 140000000,
+          "alt_positions": []
         },
         {
           "api_id": 980356258,
@@ -8560,7 +8943,8 @@
           "status": "active",
           "injured": false,
           "wage": 200000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 958588347,
@@ -8582,7 +8966,8 @@
           "status": "active",
           "injured": false,
           "wage": 405000,
-          "market_value": 140000000
+          "market_value": 140000000,
+          "alt_positions": []
         },
         {
           "api_id": 955922129,
@@ -8604,7 +8989,8 @@
           "status": "active",
           "injured": false,
           "wage": 300000,
-          "market_value": 50000000
+          "market_value": 50000000,
+          "alt_positions": []
         },
         {
           "api_id": 996017985,
@@ -8626,7 +9012,8 @@
           "status": "active",
           "injured": false,
           "wage": 230000,
-          "market_value": 50000000
+          "market_value": 50000000,
+          "alt_positions": []
         },
         {
           "api_id": 968390301,
@@ -8648,7 +9035,8 @@
           "status": "active",
           "injured": false,
           "wage": 200000,
-          "market_value": 95000000
+          "market_value": 95000000,
+          "alt_positions": []
         },
         {
           "api_id": 976991195,
@@ -8670,7 +9058,8 @@
           "status": "active",
           "injured": false,
           "wage": 190000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 966443058,
@@ -8692,7 +9081,8 @@
           "status": "active",
           "injured": false,
           "wage": 34000,
-          "market_value": 109000000
+          "market_value": 109000000,
+          "alt_positions": []
         },
         {
           "api_id": 964376893,
@@ -8714,7 +9104,8 @@
           "status": "active",
           "injured": false,
           "wage": 31000,
-          "market_value": 71000000
+          "market_value": 71000000,
+          "alt_positions": []
         }
       ]
     },
@@ -8744,7 +9135,8 @@
           "status": "active",
           "injured": false,
           "wage": 36000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 861061260,
@@ -8766,7 +9158,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371912,
@@ -8788,7 +9181,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 733421992,
@@ -8810,7 +9204,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 16000000
+          "market_value": 16000000,
+          "alt_positions": []
         },
         {
           "api_id": 802967206,
@@ -8832,7 +9227,8 @@
           "status": "active",
           "injured": false,
           "wage": 70000,
-          "market_value": 29500000
+          "market_value": 29500000,
+          "alt_positions": []
         },
         {
           "api_id": 709358333,
@@ -8854,7 +9250,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 803260939,
@@ -8876,7 +9273,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 762338231,
@@ -8898,7 +9296,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 863026217,
@@ -8920,7 +9319,8 @@
           "status": "active",
           "injured": false,
           "wage": 27000,
-          "market_value": 89000000
+          "market_value": 89000000,
+          "alt_positions": []
         },
         {
           "api_id": 13370816,
@@ -8942,7 +9342,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 729564611,
@@ -8964,7 +9365,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 846203074,
@@ -8986,7 +9388,8 @@
           "status": "active",
           "injured": false,
           "wage": 31000,
-          "market_value": 62500000
+          "market_value": 62500000,
+          "alt_positions": []
         },
         {
           "api_id": 998595063,
@@ -9008,7 +9411,8 @@
           "status": "active",
           "injured": false,
           "wage": 235000,
-          "market_value": 35000000
+          "market_value": 35000000,
+          "alt_positions": []
         },
         {
           "api_id": 985095041,
@@ -9030,7 +9434,8 @@
           "status": "active",
           "injured": false,
           "wage": 210000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 988519778,
@@ -9052,7 +9457,8 @@
           "status": "active",
           "injured": false,
           "wage": 220000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 999946667,
@@ -9074,7 +9480,8 @@
           "status": "active",
           "injured": false,
           "wage": 205000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 951264561,
@@ -9096,7 +9503,8 @@
           "status": "active",
           "injured": false,
           "wage": 185000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 984447504,
@@ -9118,7 +9526,8 @@
           "status": "active",
           "injured": false,
           "wage": 170000,
-          "market_value": 25000000
+          "market_value": 25000000,
+          "alt_positions": []
         },
         {
           "api_id": 969647191,
@@ -9140,7 +9549,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 992486905,
@@ -9162,7 +9572,8 @@
           "status": "active",
           "injured": false,
           "wage": 165000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 969251762,
@@ -9184,7 +9595,8 @@
           "status": "active",
           "injured": false,
           "wage": 145000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 991257025,
@@ -9206,7 +9618,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 974389390,
@@ -9228,7 +9641,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 979104871,
@@ -9250,7 +9664,8 @@
           "status": "active",
           "injured": false,
           "wage": 120000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 977278311,
@@ -9272,7 +9687,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 82500000
+          "market_value": 82500000,
+          "alt_positions": []
         }
       ]
     },
@@ -9302,7 +9718,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 13372003,
@@ -9324,7 +9741,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 20000000
+          "market_value": 20000000,
+          "alt_positions": []
         },
         {
           "api_id": 873990695,
@@ -9346,7 +9764,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 800971133,
@@ -9368,7 +9787,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 54500000
+          "market_value": 54500000,
+          "alt_positions": []
         },
         {
           "api_id": 723367670,
@@ -9390,7 +9810,8 @@
           "status": "active",
           "injured": false,
           "wage": 185000,
-          "market_value": 113000000
+          "market_value": 113000000,
+          "alt_positions": []
         },
         {
           "api_id": 813701211,
@@ -9412,7 +9833,8 @@
           "status": "active",
           "injured": false,
           "wage": 100000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 13372013,
@@ -9434,7 +9856,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 783104890,
@@ -9456,7 +9879,8 @@
           "status": "active",
           "injured": false,
           "wage": 32000,
-          "market_value": 52000000
+          "market_value": 52000000,
+          "alt_positions": []
         },
         {
           "api_id": 13375211,
@@ -9478,7 +9902,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 701672388,
@@ -9500,7 +9925,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 812388266,
@@ -9522,7 +9948,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 350000
+          "market_value": 350000,
+          "alt_positions": []
         },
         {
           "api_id": 864038963,
@@ -9544,7 +9971,8 @@
           "status": "active",
           "injured": false,
           "wage": 50000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 896866353,
@@ -9566,7 +9994,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 9000000
+          "market_value": 9000000,
+          "alt_positions": []
         },
         {
           "api_id": 775102523,
@@ -9588,7 +10017,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 8000000
+          "market_value": 8000000,
+          "alt_positions": []
         },
         {
           "api_id": 865026547,
@@ -9610,7 +10040,8 @@
           "status": "active",
           "injured": false,
           "wage": 92500,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 826267058,
@@ -9632,7 +10063,8 @@
           "status": "active",
           "injured": false,
           "wage": 47000,
-          "market_value": 80000000
+          "market_value": 80000000,
+          "alt_positions": []
         },
         {
           "api_id": 771560570,
@@ -9654,7 +10086,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 102500000
+          "market_value": 102500000,
+          "alt_positions": []
         },
         {
           "api_id": 748808712,
@@ -9676,7 +10109,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 22000000
+          "market_value": 22000000,
+          "alt_positions": []
         },
         {
           "api_id": 701414221,
@@ -9698,7 +10132,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 94000000
+          "market_value": 94000000,
+          "alt_positions": []
         },
         {
           "api_id": 890122973,
@@ -9720,7 +10155,8 @@
           "status": "active",
           "injured": false,
           "wage": 97500,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 814971203,
@@ -9742,7 +10178,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 10000000
+          "market_value": 10000000,
+          "alt_positions": []
         },
         {
           "api_id": 882702474,
@@ -9764,7 +10201,8 @@
           "status": "active",
           "injured": false,
           "wage": 130000,
-          "market_value": 17000000
+          "market_value": 17000000,
+          "alt_positions": []
         },
         {
           "api_id": 745291290,
@@ -9786,7 +10224,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 71500000
+          "market_value": 71500000,
+          "alt_positions": []
         },
         {
           "api_id": 761792344,
@@ -9808,7 +10247,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 90000000
+          "market_value": 90000000,
+          "alt_positions": []
         },
         {
           "api_id": 890496772,
@@ -9830,7 +10270,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 12000000
+          "market_value": 12000000,
+          "alt_positions": []
         },
         {
           "api_id": 816030127,
@@ -9852,7 +10293,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 103500000
+          "market_value": 103500000,
+          "alt_positions": []
         },
         {
           "api_id": 816540299,
@@ -9874,7 +10316,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 966993822,
@@ -9896,7 +10339,8 @@
           "status": "active",
           "injured": false,
           "wage": 155000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 952465842,
@@ -9918,7 +10362,8 @@
           "status": "active",
           "injured": false,
           "wage": 140000,
-          "market_value": 22000000
+          "market_value": 22000000,
+          "alt_positions": []
         },
         {
           "api_id": 952548809,
@@ -9940,7 +10385,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 300000
+          "market_value": 300000,
+          "alt_positions": []
         },
         {
           "api_id": 973375370,
@@ -9962,7 +10408,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 83500000
+          "market_value": 83500000,
+          "alt_positions": []
         }
       ]
     },
@@ -9992,7 +10439,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 798211918,
@@ -10014,7 +10462,8 @@
           "status": "active",
           "injured": false,
           "wage": 77500,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 887618816,
@@ -10036,7 +10485,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 701877826,
@@ -10058,7 +10508,8 @@
           "status": "active",
           "injured": false,
           "wage": 46000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 751605030,
@@ -10080,7 +10531,8 @@
           "status": "active",
           "injured": false,
           "wage": 95000,
-          "market_value": 96500000
+          "market_value": 96500000,
+          "alt_positions": []
         },
         {
           "api_id": 782530107,
@@ -10102,7 +10554,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 769783047,
@@ -10124,7 +10577,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 88000000
+          "market_value": 88000000,
+          "alt_positions": []
         },
         {
           "api_id": 734040473,
@@ -10146,7 +10600,8 @@
           "status": "active",
           "injured": false,
           "wage": 67500,
-          "market_value": 73000000
+          "market_value": 73000000,
+          "alt_positions": []
         },
         {
           "api_id": 716341596,
@@ -10168,7 +10623,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 28000000
+          "market_value": 28000000,
+          "alt_positions": []
         },
         {
           "api_id": 838416325,
@@ -10190,7 +10646,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371812,
@@ -10212,7 +10669,8 @@
           "status": "active",
           "injured": false,
           "wage": 150000,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371801,
@@ -10234,7 +10692,8 @@
           "status": "active",
           "injured": false,
           "wage": 160000,
-          "market_value": 18000000
+          "market_value": 18000000,
+          "alt_positions": []
         },
         {
           "api_id": 861586357,
@@ -10256,7 +10715,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 36000000
+          "market_value": 36000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371013,
@@ -10278,7 +10738,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 63000000
+          "market_value": 63000000,
+          "alt_positions": []
         },
         {
           "api_id": 888227731,
@@ -10300,7 +10761,8 @@
           "status": "active",
           "injured": false,
           "wage": 42000,
-          "market_value": 90500000
+          "market_value": 90500000,
+          "alt_positions": []
         },
         {
           "api_id": 13367814,
@@ -10322,7 +10784,8 @@
           "status": "active",
           "injured": false,
           "wage": 110000,
-          "market_value": 3500000
+          "market_value": 3500000,
+          "alt_positions": []
         },
         {
           "api_id": 741424097,
@@ -10344,7 +10807,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 13371810,
@@ -10366,7 +10830,8 @@
           "status": "active",
           "injured": false,
           "wage": 170000,
-          "market_value": 78500000
+          "market_value": 78500000,
+          "alt_positions": []
         },
         {
           "api_id": 708234025,
@@ -10388,7 +10853,8 @@
           "status": "active",
           "injured": false,
           "wage": 19000,
-          "market_value": 42250000
+          "market_value": 42250000,
+          "alt_positions": []
         },
         {
           "api_id": 13371813,
@@ -10410,7 +10876,8 @@
           "status": "active",
           "injured": false,
           "wage": 85000,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 745457582,
@@ -10432,7 +10899,8 @@
           "status": "active",
           "injured": false,
           "wage": 60000,
-          "market_value": 88000000
+          "market_value": 88000000,
+          "alt_positions": []
         },
         {
           "api_id": 760186744,
@@ -10454,7 +10922,8 @@
           "status": "active",
           "injured": false,
           "wage": 23000,
-          "market_value": 78000000
+          "market_value": 78000000,
+          "alt_positions": []
         },
         {
           "api_id": 827582509,
@@ -10476,7 +10945,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 831392252,
@@ -10498,7 +10968,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 54000000
+          "market_value": 54000000,
+          "alt_positions": []
         },
         {
           "api_id": 13371805,
@@ -10520,7 +10991,8 @@
           "status": "active",
           "injured": false,
           "wage": 135000,
-          "market_value": 7000000
+          "market_value": 7000000,
+          "alt_positions": []
         },
         {
           "api_id": 999691685,
@@ -10542,7 +11014,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 67000000
+          "market_value": 67000000,
+          "alt_positions": []
         },
         {
           "api_id": 984364783,
@@ -10564,7 +11037,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 58000000
+          "market_value": 58000000,
+          "alt_positions": []
         },
         {
           "api_id": 983028267,
@@ -10586,7 +11060,8 @@
           "status": "active",
           "injured": false,
           "wage": 24000,
-          "market_value": 51500000
+          "market_value": 51500000,
+          "alt_positions": []
         },
         {
           "api_id": 974027260,
@@ -10608,7 +11083,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 68500000
+          "market_value": 68500000,
+          "alt_positions": []
         },
         {
           "api_id": 983622958,
@@ -10630,7 +11106,8 @@
           "status": "active",
           "injured": false,
           "wage": 21000,
-          "market_value": 68500000
+          "market_value": 68500000,
+          "alt_positions": []
         },
         {
           "api_id": 968709352,
@@ -10652,7 +11129,8 @@
           "status": "active",
           "injured": false,
           "wage": 20000,
-          "market_value": 63500000
+          "market_value": 63500000,
+          "alt_positions": []
         },
         {
           "api_id": 977402369,
@@ -10674,7 +11152,8 @@
           "status": "active",
           "injured": false,
           "wage": 17000,
-          "market_value": 35500000
+          "market_value": 35500000,
+          "alt_positions": []
         }
       ]
     },
@@ -10704,7 +11183,8 @@
           "status": "active",
           "injured": false,
           "wage": 33000,
-          "market_value": 19750000
+          "market_value": 19750000,
+          "alt_positions": []
         },
         {
           "api_id": 844526696,
@@ -10726,7 +11206,8 @@
           "status": "active",
           "injured": false,
           "wage": 41000,
-          "market_value": 20250000
+          "market_value": 20250000,
+          "alt_positions": []
         },
         {
           "api_id": 748314984,
@@ -10748,7 +11229,8 @@
           "status": "active",
           "injured": false,
           "wage": 34000,
-          "market_value": 54000000
+          "market_value": 54000000,
+          "alt_positions": []
         },
         {
           "api_id": 777676797,
@@ -10770,7 +11252,8 @@
           "status": "active",
           "injured": false,
           "wage": 115000,
-          "market_value": 6000000
+          "market_value": 6000000,
+          "alt_positions": []
         },
         {
           "api_id": 724165290,
@@ -10792,7 +11275,8 @@
           "status": "active",
           "injured": false,
           "wage": 37000,
-          "market_value": 28750000
+          "market_value": 28750000,
+          "alt_positions": []
         },
         {
           "api_id": 890801110,
@@ -10814,7 +11298,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 21750000
+          "market_value": 21750000,
+          "alt_positions": []
         },
         {
           "api_id": 868482858,
@@ -10836,7 +11321,8 @@
           "status": "active",
           "injured": false,
           "wage": 55000,
-          "market_value": 400000
+          "market_value": 400000,
+          "alt_positions": []
         },
         {
           "api_id": 798485812,
@@ -10858,7 +11344,8 @@
           "status": "active",
           "injured": false,
           "wage": 72500,
-          "market_value": 125000
+          "market_value": 125000,
+          "alt_positions": []
         },
         {
           "api_id": 798822647,
@@ -10880,7 +11367,8 @@
           "status": "active",
           "injured": false,
           "wage": 97500,
-          "market_value": 5000000
+          "market_value": 5000000,
+          "alt_positions": []
         },
         {
           "api_id": 882182334,
@@ -10902,7 +11390,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 33500000
+          "market_value": 33500000,
+          "alt_positions": []
         },
         {
           "api_id": 883531707,
@@ -10924,7 +11413,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 32250000
+          "market_value": 32250000,
+          "alt_positions": []
         },
         {
           "api_id": 833324567,
@@ -10946,7 +11436,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 4000000
+          "market_value": 4000000,
+          "alt_positions": []
         },
         {
           "api_id": 846128081,
@@ -10968,7 +11459,8 @@
           "status": "active",
           "injured": false,
           "wage": 105000,
-          "market_value": 43000000
+          "market_value": 43000000,
+          "alt_positions": []
         },
         {
           "api_id": 789474314,
@@ -10990,7 +11482,8 @@
           "status": "active",
           "injured": false,
           "wage": 60000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 772273353,
@@ -11012,7 +11505,8 @@
           "status": "active",
           "injured": false,
           "wage": 60000,
-          "market_value": 3000000
+          "market_value": 3000000,
+          "alt_positions": []
         },
         {
           "api_id": 727660017,
@@ -11034,7 +11528,8 @@
           "status": "active",
           "injured": false,
           "wage": 75000,
-          "market_value": 2000000
+          "market_value": 2000000,
+          "alt_positions": []
         },
         {
           "api_id": 820516264,
@@ -11056,7 +11551,8 @@
           "status": "active",
           "injured": false,
           "wage": 30000,
-          "market_value": 15000000
+          "market_value": 15000000,
+          "alt_positions": []
         },
         {
           "api_id": 757260410,
@@ -11078,7 +11574,8 @@
           "status": "active",
           "injured": false,
           "wage": 82500,
-          "market_value": 2500000
+          "market_value": 2500000,
+          "alt_positions": []
         },
         {
           "api_id": 867219281,
@@ -11100,7 +11597,8 @@
           "status": "active",
           "injured": false,
           "wage": 70000,
-          "market_value": 1000000
+          "market_value": 1000000,
+          "alt_positions": []
         },
         {
           "api_id": 712869319,
@@ -11122,7 +11620,8 @@
           "status": "active",
           "injured": false,
           "wage": 25000,
-          "market_value": 43000000
+          "market_value": 43000000,
+          "alt_positions": []
         },
         {
           "api_id": 741094090,
@@ -11144,7 +11643,8 @@
           "status": "active",
           "injured": false,
           "wage": 18500,
-          "market_value": 1500000
+          "market_value": 1500000,
+          "alt_positions": []
         },
         {
           "api_id": 746716215,
@@ -11166,7 +11666,8 @@
           "status": "active",
           "injured": false,
           "wage": 17000,
-          "market_value": 40000000
+          "market_value": 40000000,
+          "alt_positions": []
         },
         {
           "api_id": 831840579,
@@ -11188,7 +11689,8 @@
           "status": "active",
           "injured": false,
           "wage": 24000,
-          "market_value": 62500000
+          "market_value": 62500000,
+          "alt_positions": []
         },
         {
           "api_id": 892774398,
@@ -11210,7 +11712,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 94500000
+          "market_value": 94500000,
+          "alt_positions": []
         },
         {
           "api_id": 806879381,
@@ -11232,7 +11735,8 @@
           "status": "active",
           "injured": false,
           "wage": 22000,
-          "market_value": 800000
+          "market_value": 800000,
+          "alt_positions": []
         },
         {
           "api_id": 809170567,
@@ -11254,7 +11758,8 @@
           "status": "active",
           "injured": false,
           "wage": 65000,
-          "market_value": 24250000
+          "market_value": 24250000,
+          "alt_positions": []
         },
         {
           "api_id": 747993629,
@@ -11276,7 +11781,8 @@
           "status": "active",
           "injured": false,
           "wage": 57500,
-          "market_value": 68000000
+          "market_value": 68000000,
+          "alt_positions": []
         },
         {
           "api_id": 958002705,
@@ -11298,7 +11804,8 @@
           "status": "active",
           "injured": false,
           "wage": 20000,
-          "market_value": 43250000
+          "market_value": 43250000,
+          "alt_positions": []
         }
       ]
     }

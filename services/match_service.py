@@ -57,6 +57,56 @@ class ActiveMatchSession:
         except Exception:
             logger.exception("MATCH_SERVICE save failed match_id=%s", self.state.id)
 
+    def recover_manager_ids(self) -> bool:
+        """Recover manager IDs from submission/mode when session fields are missing."""
+        changed = False
+        try:
+            sub = self.state.submission if isinstance(self.state.submission, dict) else {}
+            mode_hint = str(sub.get("match_mode") or self.state.mode or "")
+            if mode_hint not in ("manager_vs_bot", "manager_vs_manager"):
+                return False
+            for side, attr in (("home", "home_manager_id"), ("away", "away_manager_id")):
+                cur = getattr(self, attr, None)
+                if cur is not None:
+                    try:
+                        if int(cur) > 0:
+                            continue
+                    except Exception:
+                        pass
+                    setattr(self, attr, None)
+                    cur = None
+                raw = sub.get(f"{side}_manager_id")
+                if raw is not None:
+                    try:
+                        iv = int(raw)
+                        if iv > 0:
+                            setattr(self, attr, iv)
+                            changed = True
+                    except Exception:
+                        pass
+            # Keep submission in sync
+            if isinstance(self.state.submission, dict):
+                sub = self.state.submission
+            if sub.get("home_manager_id") != self.home_manager_id:
+                sub["home_manager_id"] = self.home_manager_id
+                changed = True
+            if sub.get("away_manager_id") != self.away_manager_id:
+                sub["away_manager_id"] = self.away_manager_id
+                changed = True
+            # If we recovered managers, ensure mode is not bot_vs_bot
+            if self.home_manager_id or self.away_manager_id:
+                new_mode = "manager_vs_manager" if self.home_manager_id and self.away_manager_id else "manager_vs_bot"
+                if str(self.state.mode) != new_mode:
+                    logger.warning("MATCH_SERVICE recover_manager_ids corrected mode %s->%s match_id=%s", self.state.mode, new_mode, self.state.id)
+                    self.state.mode = new_mode
+                if sub.get("match_mode") != new_mode:
+                    sub["match_mode"] = new_mode
+                    changed = True
+            self.state.submission = sub
+        except Exception:
+            logger.exception("MATCH_SERVICE recover_manager_ids failed match_id=%s", getattr(self.state, "id", None))
+        return changed
+
     async def append_events(self, events: list[dict[str, Any]]) -> None:
         if not self.persist:
             return
@@ -175,6 +225,7 @@ class ActiveMatchSession:
 
     async def auto_resolve_ai_sides_if_ready(self) -> list[dict[str, Any]]:
         async with self.lock:
+            self.recover_manager_ids()
             evs: list[dict[str, Any]] = []
             if self.home_manager_id is None and not self.state.home_break_decision_done and self.state.pending_break:
                 actions = decide_ai_break_actions(self.state, "home")
@@ -224,12 +275,14 @@ class ActiveMatchSession:
         return bool(sub.get(f"{side}_lineup_submitted")) and bool(sub.get(f"{side}_tactics_submitted"))
 
     def is_setup_complete(self) -> bool:
+        self.recover_manager_ids()
         # Bots are always complete; humans must submit lineup + tactics
         home_ok = self.home_manager_id is None or self.side_submission_complete("home")
         away_ok = self.away_manager_id is None or self.side_submission_complete("away")
         return home_ok and away_ok
 
     def missing_submissions(self) -> list[str]:
+        self.recover_manager_ids()
         missing = []
         for side, mgr in (("home", self.home_manager_id), ("away", self.away_manager_id)):
             if mgr is None:
@@ -239,6 +292,7 @@ class ActiveMatchSession:
         return missing
 
     def is_ready_to_resume(self) -> bool:
+        self.recover_manager_ids()
         if self.state.pending_break is None:
             return False
         home_ok = self.state.home_break_decision_done or self.home_manager_id is None
@@ -341,10 +395,22 @@ class MatchService:
         from engine.models import PlayerAttributes
         for p in squad:
             attrs = p.get("attributes") or {}
+            raw_alt = p.get("alt_positions") or p.get("alternative_positions") or p.get("secondary_positions") or []
+            if isinstance(raw_alt, str):
+                raw_alt = [x.strip() for x in raw_alt.split(",") if x.strip()]
+            alt_positions = [str(x).strip() for x in raw_alt if str(x).strip()] if isinstance(raw_alt, list) else []
             out.append(Player(
-                api_id=int(p.get("api_id") or p.get("id") or 0), name=p.get("name") or "Unknown", team_api_id=team_api_id,
-                position=(p.get("position") or "MID").upper(), detailed_position=p.get("detailed_position"), number=p.get("number"),
-                nationality=p.get("nationality"), photo=p.get("photo"), injured=bool(p.get("injured", False)),
+                api_id=int(p.get("api_id") or p.get("id") or 0),
+                name=p.get("name") or "Unknown",
+                team_api_id=team_api_id,
+                position=(p.get("position") or "MID").upper(),
+                detailed_position=p.get("detailed_position"),
+                alt_positions=alt_positions,
+                number=p.get("number"),
+                nationality=p.get("nationality"),
+                age=p.get("age"),
+                photo=p.get("photo"),
+                injured=bool(p.get("injured", False)),
                 attributes=PlayerAttributes.from_dict(attrs),
             ))
         return out
@@ -363,6 +429,27 @@ class MatchService:
         ht = Team(api_id=int(home_team["api_id"]), name=home_team.get("name", "Home"), league_id=home_team.get("league_id"), league_name=home_team.get("league_name"), country=home_team.get("country"), logo=home_team.get("logo"), short_name=home_team.get("short_name") or home_team.get("code"))
         at = Team(api_id=int(away_team["api_id"]), name=away_team.get("name", "Away"), league_id=away_team.get("league_id"), league_name=away_team.get("league_name"), country=away_team.get("country"), logo=away_team.get("logo"), short_name=away_team.get("short_name") or away_team.get("code"))
         from services.lineup_service import auto_build_lineup
+
+        # Normalize mode against manager IDs to avoid silent bot-vs-bot drift
+        if home_manager_id is not None:
+            try: home_manager_id = int(home_manager_id)
+            except Exception: home_manager_id = None
+        if away_manager_id is not None:
+            try: away_manager_id = int(away_manager_id)
+            except Exception: away_manager_id = None
+        if home_manager_id is not None and home_manager_id <= 0: home_manager_id = None
+        if away_manager_id is not None and away_manager_id <= 0: away_manager_id = None
+        if home_manager_id and away_manager_id and int(home_manager_id) == int(away_manager_id):
+            logger.warning("create_session: same manager on both sides (%s) - dropping away manager", home_manager_id)
+            away_manager_id = None
+        expected_mode = "bot_vs_bot"
+        if home_manager_id and away_manager_id:
+            expected_mode = "manager_vs_manager"
+        elif home_manager_id or away_manager_id:
+            expected_mode = "manager_vs_bot"
+        if str(mode or "") != expected_mode:
+            logger.warning("create_session: mode corrected %s -> %s (home_mgr=%s away_mgr=%s)", mode, expected_mode, home_manager_id, away_manager_id)
+            mode = expected_mode
 
         home_needs_human = home_manager_id is not None and home_lineup is None
         away_needs_human = away_manager_id is not None and away_lineup is None
@@ -476,8 +563,8 @@ class MatchService:
         away_manager_id = None
         try:
             participants = await self.db.get_match_participants(match_id)
-            for p in participants:
-                pd = dict(p)
+            for part in participants:
+                pd = dict(part)
                 side = pd.get("side")
                 uid = pd.get("manager_user_id")
                 is_bot = bool(pd.get("is_bot"))
@@ -487,6 +574,39 @@ class MatchService:
                     away_manager_id = int(uid) if uid is not None and not is_bot else None
         except Exception:
             logger.exception("MATCH_SERVICE failed to load participants match_id=%s", match_id)
+        # Fallback to submission/state hints when participants are missing or stale
+        try:
+            sub0 = state.submission if isinstance(state.submission, dict) else {}
+            mode0 = str(sub0.get("match_mode") or state.mode or "")
+            if home_manager_id is None:
+                raw = sub0.get("home_manager_id")
+                if raw is not None:
+                    try:
+                        iv = int(raw)
+                        if iv > 0 and mode0 in ("manager_vs_bot", "manager_vs_manager"):
+                            home_manager_id = iv
+                    except Exception:
+                        pass
+            if away_manager_id is None:
+                raw = sub0.get("away_manager_id")
+                if raw is not None:
+                    try:
+                        iv = int(raw)
+                        if iv > 0 and mode0 in ("manager_vs_bot", "manager_vs_manager"):
+                            away_manager_id = iv
+                    except Exception:
+                        pass
+        except Exception:
+            pass
+        # Normalize mode vs recovered manager IDs
+        try:
+            if home_manager_id or away_manager_id:
+                correct_mode = "manager_vs_manager" if home_manager_id and away_manager_id else "manager_vs_bot"
+                if str(state.mode) != correct_mode:
+                    logger.warning("MATCH_SERVICE load_from_db corrected mode %s->%s match_id=%s", state.mode, correct_mode, match_id)
+                    state.mode = correct_mode
+        except Exception:
+            pass
         session = ActiveMatchSession(state=state, engine=engine, db=self.db, home_manager_id=home_manager_id, away_manager_id=away_manager_id)
         # Keep submission context in sync for LLM engine / restart recovery
         try:
