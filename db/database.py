@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS players (
     photo TEXT,
     position TEXT,
     detailed_position TEXT,
+    alt_positions TEXT,
     number INTEGER,
     injured INTEGER NOT NULL DEFAULT 0,
     height_cm INTEGER,
@@ -523,6 +524,7 @@ class Database:
             ("status", "TEXT DEFAULT 'active'"),
             ("market_value", "INTEGER"),
             ("wage", "INTEGER"),
+            ("alt_positions", "TEXT"),
         ]:
             try:
                 await self._ensure_column("players", col, defn)
@@ -675,19 +677,24 @@ class Database:
                 wage = int(wage) if wage is not None and str(wage).strip() != "" else None
             except Exception:
                 wage = None
+            raw_alt = p.get("alt_positions") or p.get("alternative_positions") or p.get("secondary_positions") or []
+            if isinstance(raw_alt, str):
+                raw_alt = [x.strip() for x in raw_alt.split(",") if x.strip()]
+            alt_positions = [str(x).strip() for x in raw_alt if str(x).strip()] if isinstance(raw_alt, list) else []
             rows.append((
                 int(p["api_id"]), season, team_api_id, p.get("name") or "", p.get("firstname"), p.get("lastname"),
                 p.get("age"), p.get("dob"), p.get("nationality"), p.get("photo"), p.get("position"), p.get("detailed_position"),
+                self.dumps(alt_positions),
                 p.get("number"), 1 if p.get("injured") else 0, p.get("height_cm"), p.get("weight_kg"), p.get("preferred_foot"),
                 p.get("overall"), p.get("potential"), p.get("status") or "active", mv, wage,
                 self.dumps(p.get("attributes") or {}), self.dumps(p.get("statistics") or {}), self.dumps(p.get("raw") or p), utc_now_iso(),
             ))
         await self.executemany(
-            """INSERT INTO players(api_id,season,team_api_id,name,firstname,lastname,age,dob,nationality,photo,position,detailed_position,number,injured,height_cm,weight_kg,preferred_foot,overall,potential,status,market_value,wage,attributes_json,statistics_json,raw_json,updated_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+            """INSERT INTO players(api_id,season,team_api_id,name,firstname,lastname,age,dob,nationality,photo,position,detailed_position,alt_positions,number,injured,height_cm,weight_kg,preferred_foot,overall,potential,status,market_value,wage,attributes_json,statistics_json,raw_json,updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                ON CONFLICT(api_id,team_api_id,season) DO UPDATE SET
                name=excluded.name,firstname=excluded.firstname,lastname=excluded.lastname,age=excluded.age,dob=excluded.dob,nationality=excluded.nationality,
-               photo=excluded.photo,position=excluded.position,detailed_position=excluded.detailed_position,number=excluded.number,
+               photo=excluded.photo,position=excluded.position,detailed_position=excluded.detailed_position,alt_positions=excluded.alt_positions,number=excluded.number,
                injured=excluded.injured,height_cm=excluded.height_cm,weight_kg=excluded.weight_kg,preferred_foot=excluded.preferred_foot,
                overall=excluded.overall,potential=excluded.potential,status=excluded.status,market_value=excluded.market_value,wage=excluded.wage,
                attributes_json=excluded.attributes_json,statistics_json=excluded.statistics_json,raw_json=excluded.raw_json,updated_at=excluded.updated_at""", rows)

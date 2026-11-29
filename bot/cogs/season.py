@@ -294,9 +294,29 @@ class SeasonGroup(app_commands.Group):
             for r in rows:
                 try:
                     mgrs = await ss.get_fixture_managers(sid_local, r)
-                    if uid == mgrs.get("home_manager_id") or uid == mgrs.get("away_manager_id"):
+                    hm = mgrs.get("home_manager_id")
+                    am = mgrs.get("away_manager_id")
+                    if uid == hm or uid == am:
                         return r, "user"
+                    # direct claim fallback for invoking user
+                    if hm is None:
+                        try:
+                            for _gid in [((season_obj or {}).get("guild_id")), interaction.guild_id, None]:
+                                dh = await ss._get_claim_user_for_team(guild_id=_gid, league_key=str(r.get("league_key") or season_obj.get("league_key") or ""), team_api_id=int(r.get("home_team_api_id") or 0))
+                                if dh is not None and int(dh) == uid:
+                                    return r, "user"
+                        except Exception:
+                            pass
+                    if am is None:
+                        try:
+                            for _gid in [((season_obj or {}).get("guild_id")), interaction.guild_id, None]:
+                                da = await ss._get_claim_user_for_team(guild_id=_gid, league_key=str(r.get("league_key") or season_obj.get("league_key") or ""), team_api_id=int(r.get("away_team_api_id") or 0))
+                                if da is not None and int(da) == uid:
+                                    return r, "user"
+                        except Exception:
+                            pass
                 except Exception:
+                    logger.exception("Season play fixture scan failed (user) fixture=%s", r.get("id"))
                     continue
             # 2) any manager-vs-* fixture
             for r in rows:
@@ -305,6 +325,7 @@ class SeasonGroup(app_commands.Group):
                     if mgrs.get("home_manager_id") is not None or mgrs.get("away_manager_id") is not None:
                         return r, "manager"
                 except Exception:
+                    logger.exception("Season play fixture scan failed (manager) fixture=%s", r.get("id"))
                     continue
             # 3) first pending
             if rows:
@@ -390,10 +411,46 @@ class SeasonGroup(app_commands.Group):
             await interaction.followup.send(embed=error_embed("Squad Not Found", "Could not load squads for fixture."), ephemeral=True)
             return
 
-        # Detect claimed managers for this fixture
+        # Detect claimed managers for this fixture (robust multi-source)
         managers = await ss.get_fixture_managers(sid, fx)
         hm_id = managers.get("home_manager_id")
         am_id = managers.get("away_manager_id")
+
+        # Extra direct claim check for invoking user (belt+suspenders)
+        try:
+            _gids = []
+            _sg = (season or {}).get("guild_id")
+            if _sg is not None: _gids.append(_sg)
+            if interaction.guild_id is not None and interaction.guild_id not in _gids: _gids.append(interaction.guild_id)
+            if not _gids: _gids.append(None)
+            for _gid in _gids:
+                if hm_id is not None and am_id is not None:
+                    break
+                if hm_id is None:
+                    direct_h = await ss._get_claim_user_for_team(guild_id=_gid, league_key=str(fx.get("league_key") or (season or {}).get("league_key") or ""), team_api_id=int(fx.get("home_team_api_id") or 0))
+                    if direct_h is not None:
+                        hm_id = int(direct_h)
+                        managers["home_manager_id"] = hm_id
+                        managers["home_source"] = managers.get("home_source") or "direct_claim"
+                if am_id is None:
+                    direct_a = await ss._get_claim_user_for_team(guild_id=_gid, league_key=str(fx.get("league_key") or (season or {}).get("league_key") or ""), team_api_id=int(fx.get("away_team_api_id") or 0))
+                    if direct_a is not None:
+                        am_id = int(direct_a)
+                        managers["away_manager_id"] = am_id
+                        managers["away_source"] = managers.get("away_source") or "direct_claim"
+        except Exception:
+            logger.exception("Season play: direct claim fallback failed fixture=%s", fx.get("id"))
+
+        # Normalize
+        try:
+            hm_id = int(hm_id) if hm_id is not None and int(hm_id) > 0 else None
+        except Exception:
+            hm_id = None
+        try:
+            am_id = int(am_id) if am_id is not None and int(am_id) > 0 else None
+        except Exception:
+            am_id = None
+
         if hm_id is not None and am_id is not None and int(hm_id) == int(am_id):
             await interaction.followup.send(embed=error_embed("Invalid Managers", "Home and away teams are claimed by the same user."), ephemeral=True)
             return
@@ -404,6 +461,12 @@ class SeasonGroup(app_commands.Group):
             mode = "manager_vs_bot"
         else:
             mode = "bot_vs_bot"
+
+        logger.info(
+            "SEASON_PLAY mode_resolved fixture=%s season=%s user=%s mode=%s home_mgr=%s away_mgr=%s home_src=%s away_src=%s home_team=%s away_team=%s",
+            fx.get("id"), sid, uid, mode, hm_id, am_id, managers.get("home_source"), managers.get("away_source"),
+            fx.get("home_team_api_id"), fx.get("away_team_api_id"),
+        )
 
         ms = self.cog.bot.match_service
         try:
@@ -510,11 +573,13 @@ class SeasonGroup(app_commands.Group):
             return
 
         # Bot vs bot
+        debug_line = f"Mode: Bot vs Bot | Home manager: {hm_id or 'None'} ({managers.get('home_source') or '-'}) | Away manager: {am_id or 'None'} ({managers.get('away_source') or '-'})"
         await interaction.followup.send(embed=success_embed(
             "Season Match Starting",
             f"**{home.get('name')}** vs **{away.get('name')}**\n"
             f"Season: {season.get('name')} | Matchday {fx.get('matchday')} | Fixture `{fx.get('id')}`\n"
-            f"Match ID: `{session.state.id}`"
+            f"Match ID: `{session.state.id}`\n"
+            f"{debug_line}"
         ))
 
         class _Shim:

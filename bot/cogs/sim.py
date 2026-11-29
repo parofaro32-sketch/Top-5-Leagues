@@ -1967,6 +1967,26 @@ class SimCog(commands.Cog):
         action_evs = await session.auto_resolve_ai_sides_if_ready()
         await session.save()
 
+        # Recover manager IDs from submission if session lost them (DB/restart drift)
+        try:
+            sub = session.state.submission if isinstance(session.state.submission, dict) else {}
+            mode_hint = str(sub.get("match_mode") or session.state.mode or "")
+            if mode_hint in ("manager_vs_bot", "manager_vs_manager"):
+                if session.home_manager_id is None and sub.get("home_manager_id") is not None:
+                    try:
+                        hv = int(sub.get("home_manager_id"))
+                        if hv > 0: session.home_manager_id = hv
+                    except Exception:
+                        pass
+                if session.away_manager_id is None and sub.get("away_manager_id") is not None:
+                    try:
+                        av = int(sub.get("away_manager_id"))
+                        if av > 0: session.away_manager_id = av
+                    except Exception:
+                        pass
+        except Exception:
+            logger.exception("Failed to recover manager IDs in _handle_break match_id=%s", getattr(session.state, "id", None))
+
         has_human = (session.home_manager_id is not None) or (session.away_manager_id is not None)
 
         if not has_human:

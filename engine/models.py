@@ -65,6 +65,7 @@ class Player:
     team_api_id: int
     position: str = "MID"
     detailed_position: str | None = None
+    alt_positions: list[str] = field(default_factory=list)
     number: int | None = None
     nationality: str | None = None
     age: int | None = None
@@ -92,9 +93,13 @@ class Player:
 
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> "Player":
+        raw_alt = d.get("alt_positions") or d.get("alternative_positions") or d.get("secondary_positions") or []
+        if isinstance(raw_alt, str):
+            raw_alt = [s.strip() for s in raw_alt.split(",") if s.strip()]
+        alt_positions = [str(x).strip() for x in raw_alt if str(x).strip()] if isinstance(raw_alt, list) else []
         return cls(
             api_id=int(d["api_id"]), name=d.get("name", "Unknown"), team_api_id=int(d.get("team_api_id", 0)),
-            position=d.get("position") or "MID", detailed_position=d.get("detailed_position"), number=d.get("number"),
+            position=d.get("position") or "MID", detailed_position=d.get("detailed_position"), alt_positions=alt_positions, number=d.get("number"),
             nationality=d.get("nationality"), age=d.get("age"), photo=d.get("photo"), injured=bool(d.get("injured", False)),
             attributes=PlayerAttributes.from_dict(d.get("attributes")),
         )
