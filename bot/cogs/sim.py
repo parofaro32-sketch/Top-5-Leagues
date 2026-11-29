@@ -866,7 +866,7 @@ class ManagerSetupView(discord.ui.View):
                 await interaction.response.send_message("Tactics submissions are closed for this match.", ephemeral=True)
                 return
 
-            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None):
+            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
                 await self.cog._handle_tactics_submission(inter, self.session, side, updates, summary, self)
 
             await interaction.response.send_modal(TacticsTextModal(on_submit))
@@ -921,6 +921,7 @@ class SimCog(commands.Cog):
         self.bot = bot
         self._recovery_done = False
         self._deadline_tasks: dict[str, asyncio.Task] = {}
+        self._break_prompts_sent: set[str] = set()
 
     def _side_manager_id(self, session, side: str) -> int | None:
         return session.home_manager_id if side == "home" else session.away_manager_id
@@ -1042,7 +1043,7 @@ class SimCog(commands.Cog):
                 return
 
             # tactics
-            async def on_submit_tactics(inter: discord.Interaction, updates: dict[str, Any], summary: str | None):
+            async def on_submit_tactics(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
                 try:
                     if not inter.response.is_done():
                         await inter.response.defer(ephemeral=True)
@@ -1148,7 +1149,7 @@ class SimCog(commands.Cog):
                     await self._safe_send(interaction, "No active tactical break for this match.", ephemeral=True)
                     return
 
-            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None):
+            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
                 try:
                     if not inter.response.is_done():
                         await inter.response.defer(ephemeral=True)
@@ -1166,6 +1167,11 @@ class SimCog(commands.Cog):
                     if sess.state.status in {"finished", "cancelled"} or not sess.state.pending_break:
                         await inter.followup.send("No active tactical break for this match.", ephemeral=True)
                         return
+                    brk = sess.state.pending_break or "current"
+                    subm = sess.state.submission if isinstance(sess.state.submission, dict) else {}
+                    if raw_text:
+                        subm[f"{s}_break_tactics_text_{brk}"] = str(raw_text)[:2000]
+                        sess.state.submission = subm
                     await sess.apply_break_actions(s, substitutions=[], tactics_updates=updates, summary=summary or "Manager submitted tactics")
                     await inter.followup.send(f"{s.title()} tactics submitted privately and side marked ready.", ephemeral=True)
                 except Exception:
@@ -1210,11 +1216,46 @@ class SimCog(commands.Cog):
                     if sess.state.status in {"finished", "cancelled"} or not sess.state.pending_break:
                         await inter.followup.send("No active tactical break for this match.", ephemeral=True)
                         return
-                    subs = parse_break_subs_text(raw, sess.state, s)
-                    evs = await sess.apply_break_actions(s, substitutions=subs, tactics_updates={}, summary=None, mark_done=False)
-                    sub_txt = ", ".join([f"{x['off_name']}→{x['on_name']}" for x in subs])
-                    await inter.followup.send(f"{s.title()} substitutions applied: {sub_txt}. You can still submit tactics or keep current tactics.".strip()[:1900], ephemeral=True)
-                    # Broadcast to match channel so everyone sees the subs
+                    raw_text = str(raw or "").strip()
+                    brk = sess.state.pending_break or "current"
+                    subm = sess.state.submission if isinstance(sess.state.submission, dict) else {}
+                    subm[f"{s}_break_subs_text_{brk}"] = raw_text
+                    sess.state.submission = subm
+
+                    subs = []
+                    try:
+                        subs = parse_break_subs_text(raw_text, sess.state, s)
+                    except Exception:
+                        subs = []
+
+                    evs = []
+                    sub_txt = ""
+                    if subs:
+                        try:
+                            evs = await sess.apply_break_actions(s, substitutions=subs, tactics_updates={}, summary=None, mark_done=False)
+                            sub_txt = ", ".join([f"{x.get('off_name','?')}→{x.get('on_name','?')}" for x in subs if isinstance(x, dict)])
+                        except Exception:
+                            logger.exception("br:subs parsed apply failed match_id=%s side=%s", match_id, s)
+                            evs = []
+                            sub_txt = ""
+
+                    # Always persist raw instruction for LLM/free-text flow
+                    try:
+                        akey = f"{s}_break_actions_{sess.state.pending_break or brk or 'current'}"
+                        actions = subm.setdefault(akey, {"substitutions": [], "tactics_updates": {}, "summary": None})
+                        actions["raw_subs_text"] = raw_text
+                        subm[akey] = actions
+                        sess.state.submission = subm
+                        await sess.save()
+                    except Exception:
+                        logger.exception("br:subs raw persist failed match_id=%s side=%s", match_id, s)
+
+                    if sub_txt:
+                        await inter.followup.send(f"{s.title()} substitutions recorded: {sub_txt}. You can still submit tactics or keep current tactics.".strip()[:1900], ephemeral=True)
+                    else:
+                        await inter.followup.send(f"{s.title()} substitution instructions recorded. They will be applied at the next break resume. You can still submit tactics or keep current tactics."[:1900], ephemeral=True)
+
+                    # Broadcast to match channel so everyone sees applied subs
                     try:
                         ch = self.bot.get_channel(sess.state.channel_id) if sess.state.channel_id else None
                         if ch is None and sess.state.channel_id:
@@ -1241,20 +1282,12 @@ class SimCog(commands.Cog):
                                     on_name = payload.get("on_name") or "Substitute"
                                     off_name = payload.get("off_name") or "Player"
                                     await ch.send(f"- **{mtxt}** — 🔁 **Substitution ({team_name}):** {on_name} comes on for {off_name}."[:1900])
-                        elif ch:
-                            team_name = sess.state.team(s).team.name if s else "Team"
-                            await ch.send(f"🔁 **Substitution ({team_name}):** {sub_txt}"[:1900])
                     except Exception:
                         logger.exception("Failed to broadcast substitution events match_id=%s", match_id)
-                except (LineupValidationError, ValueError) as e:
-                    try:
-                        await inter.followup.send(f"Invalid substitutions: {e}", ephemeral=True)
-                    except Exception:
-                        pass
                 except Exception:
                     logger.exception("br:subs modal save failed match_id=%s", match_id)
                     try:
-                        await inter.followup.send("Failed to apply substitutions. Please try again.", ephemeral=True)
+                        await inter.followup.send("Failed to record substitutions. Please try again.", ephemeral=True)
                     except Exception:
                         pass
 
@@ -2008,14 +2041,19 @@ class SimCog(commands.Cog):
         if action_evs:
             await self._send_events_live(channel, action_evs, delay=1.0, state=session.state)
 
+        brk = session.state.pending_break or "current"
+        prompt_key = f"{session.state.id}:{brk}"
         view = BreakControlView(session.state.id, session)
-        try:
-            await channel.send(_clamp("Managers: confirm ready or apply AI-suggested adjustments for your side."), view=view)
-        except Exception:
+        if prompt_key not in self._break_prompts_sent:
             try:
-                await channel.send(_format_break_status(session.break_status()))
+                await channel.send(_clamp("Managers: confirm ready or apply AI-suggested adjustments for your side."), view=view)
+                self._break_prompts_sent.add(prompt_key)
             except Exception:
-                pass
+                try:
+                    await channel.send(_format_break_status(session.break_status()))
+                    self._break_prompts_sent.add(prompt_key)
+                except Exception:
+                    pass
 
         waited = 0
         while session.state.pending_break and session.engine.is_waiting_for_break_decisions():
@@ -2029,7 +2067,20 @@ class SimCog(commands.Cog):
                 break
             await asyncio.sleep(2)
             waited += 2
-            if waited >= 300:
+            # Reminders at 5 and 10 minutes
+            if waited in (300, 600):
+                try:
+                    missing = []
+                    for side in ("home", "away"):
+                        mgr = session.home_manager_id if side == "home" else session.away_manager_id
+                        done = session.state.home_break_decision_done if side == "home" else session.state.away_break_decision_done
+                        if mgr is not None and not done:
+                            missing.append(f"<@{mgr}>")
+                    if missing:
+                        await channel.send(_clamp(f"⏳ Break waiting for manager decisions: {', '.join(missing)}. Match will continue after 20 minutes if no decision is submitted.", 1900))
+                except Exception:
+                    pass
+            if waited >= 1200:
                 # Timeout: for human managers, keep current tactics (no AI auto-changes).
                 for side in ("home", "away"):
                     mgr = session.home_manager_id if side == "home" else session.away_manager_id
@@ -2223,27 +2274,23 @@ class SimCog(commands.Cog):
                         logger.warning("MATCH_FLOW no events produced and not finished/break match_id=%s; sleeping", session.state.id)
                         await asyncio.sleep(0.5)
                     else:
-                        # Empty events but state advanced to break/finished - likely engine bug or send issue.
+                        # Empty events but state advanced to break/finished.
                         logger.warning(
                             "MATCH_FLOW empty events with advanced state match_id=%s status=%s phase=%s minute=%s pending=%s",
                             session.state.id, session.state.status, session.state.phase, session.state.minute, session.state.pending_break,
                         )
-                        try:
-                            await channel.send(_clamp(
-                                f"⚠️ No play-by-play events were produced for that interval (minute {session.state.minute}, phase {session.state.phase}). "
-                                "Attempting to recover simulation..."
-                            ))
-                        except Exception:
-                            pass
-                        # Recovery: if at a break with no events, force-resolve and try to continue
                         if session.state.pending_break and session.engine.is_waiting_for_break_decisions():
+                            # At break: only auto-resolve AI sides; NEVER mark human managers done.
                             try:
                                 await session.auto_resolve_ai_sides_if_ready()
-                                session.state.home_break_decision_done = True
-                                session.state.away_break_decision_done = True
                                 await session.save()
                             except Exception:
-                                logger.exception("MATCH_FLOW recovery force-resolve failed match_id=%s", session.state.id)
+                                logger.exception("MATCH_FLOW recovery auto-resolve AI failed match_id=%s", session.state.id)
+                            # Let next loop iteration handle manager wait/resume properly.
+                            await asyncio.sleep(0.5)
+                        elif session.state.status != "finished":
+                            # Non-break stall: log only (no user-facing spam), brief backoff.
+                            await asyncio.sleep(0.5)
                 except Exception:
                     logger.exception("Match flow iteration failed; attempting recovery match_id=%s", session.state.id)
                     _log_state("recovery")

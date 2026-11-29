@@ -55,24 +55,34 @@ class TacticsTextModal(discord.ui.Modal, title="Confirm Tactics"):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         raw = str(self.tactics_text.value or "").strip()
+        updates = {}
+        summary = raw[:500] if raw else None
         try:
             settings = getattr(getattr(interaction, "client", None), "settings", None)
             updates = await parse_tactics_text_async(raw, settings=settings)
             updates = normalize_tactics(updates)
-            summary = sanitize_tactics_summary(tactics_summary(updates))
-        except Exception as e:
-            if not interaction.response.is_done():
-                await interaction.response.send_message(f"Could not parse tactics: {e}", ephemeral=True)
-            else:
-                await interaction.followup.send(f"Could not parse tactics: {e}", ephemeral=True)
-            return
+            parsed_summary = sanitize_tactics_summary(tactics_summary(updates))
+            if parsed_summary:
+                summary = parsed_summary
+            elif raw:
+                summary = raw[:500]
+        except Exception:
+            # No format restrictions: keep raw text as manager instructions
+            updates = {}
+            summary = raw[:1000] if raw else "Manager tactical instructions submitted"
         try:
-            await self._on_submit_data(interaction, updates, summary)
+            try:
+                await self._on_submit_data(interaction, updates, summary, raw)
+            except TypeError:
+                await self._on_submit_data(interaction, updates, summary)
         except Exception as e:
-            if not interaction.response.is_done():
-                await interaction.response.send_message(f"Failed to save tactics: {e}", ephemeral=True)
-            else:
-                await interaction.followup.send(f"Failed to save tactics: {e}", ephemeral=True)
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(f"Failed to save tactics: {e}", ephemeral=True)
+                else:
+                    await interaction.followup.send(f"Failed to save tactics: {e}", ephemeral=True)
+            except Exception:
+                pass
 
 
 class LineupSubmitModal(discord.ui.Modal, title="Submit Lineup"):
