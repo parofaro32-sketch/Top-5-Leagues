@@ -154,7 +154,7 @@ class MatchSetupSubmitModal(discord.ui.Modal, title="Submit Tactics & Lineup"):
         style=discord.TextStyle.paragraph,
         required=True,
         max_length=2000,
-        placeholder="e.g. 4-3-3 high press, play out from back, fast transitions, target left wing, stay compact when losing...",
+        placeholder="e.g. 4-3-3 high press, play out from back, fast transitions, target left wing...",
     )
 
     def __init__(self, on_submit_data):
