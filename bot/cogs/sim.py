@@ -12,7 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.ui.modals import LineupSubmitModal, SubsTextModal, TacticsTextModal
+from bot.ui.modals import LineupSubmitModal, MatchSetupSubmitModal, SubsTextModal, TacticsTextModal
 from bot.ui.views import BreakControlView, LeagueSelect, SimpleChoiceView, TeamSelect
 from services.lineup_service import LineupValidationError, format_squad_for_manager, parse_break_subs_text, parse_lineup_submission, resolve_player_ref
 
@@ -770,8 +770,7 @@ class ManagerSetupView(discord.ui.View):
         mid = str(getattr(session.state, "id", "") or "")
         try:
             self.view_squad.custom_id = f"ms:{mid}:squad"
-            self.submit_lineup.custom_id = f"ms:{mid}:lineup"
-            self.submit_tactics.custom_id = f"ms:{mid}:tactics"
+            self.submit_setup.custom_id = f"ms:{mid}:setup"
             self.cancel_match.custom_id = f"ms:{mid}:cancel"
         except Exception:
             pass
@@ -824,59 +823,31 @@ class ManagerSetupView(discord.ui.View):
             except Exception:
                 pass
 
-    @discord.ui.button(label="Submit Lineup", style=discord.ButtonStyle.primary)
-    async def submit_lineup(self, interaction: discord.Interaction, button: discord.ui.Button):
+    @discord.ui.button(label="Submit Tactics & Lineup", style=discord.ButtonStyle.success)
+    async def submit_setup(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             cid = (interaction.data or {}).get("custom_id", "")
             if isinstance(cid, str) and cid.startswith("ms:"):
                 return  # handled by SimCog.on_interaction persistent dispatcher
             side = self._resolve_side(interaction)
             if not side:
-                await interaction.response.send_message("Only assigned managers can submit a lineup for their side.", ephemeral=True)
+                await interaction.response.send_message("Only assigned managers can submit setup for their side.", ephemeral=True)
                 return
             if self.session.state.status not in {"setup"}:
-                await interaction.response.send_message("Lineup submissions are closed for this match.", ephemeral=True)
+                await interaction.response.send_message("Setup submissions are closed for this match.", ephemeral=True)
                 return
 
             async def on_submit(inter: discord.Interaction, payload: dict[str, Any]):
-                await self.cog._handle_lineup_submission(inter, self.session, side, payload, self)
+                await self.cog._handle_setup_submission(inter, self.session, side, payload, self)
 
-            await interaction.response.send_modal(LineupSubmitModal(on_submit))
+            await interaction.response.send_modal(MatchSetupSubmitModal(on_submit))
         except Exception:
-            logger.exception("Failed to open lineup modal")
+            logger.exception("Failed to open setup modal")
             try:
                 if not interaction.response.is_done():
-                    await interaction.response.send_message("Failed to open lineup form. Please try again.", ephemeral=True)
+                    await interaction.response.send_message("Failed to open setup form. Please try again.", ephemeral=True)
                 else:
-                    await interaction.followup.send("Failed to open lineup form. Please try again.", ephemeral=True)
-            except Exception:
-                pass
-
-    @discord.ui.button(label="Submit Tactics", style=discord.ButtonStyle.success)
-    async def submit_tactics(self, interaction: discord.Interaction, button: discord.ui.Button):
-        try:
-            cid = (interaction.data or {}).get("custom_id", "")
-            if isinstance(cid, str) and cid.startswith("ms:"):
-                return  # handled by SimCog.on_interaction persistent dispatcher
-            side = self._resolve_side(interaction)
-            if not side:
-                await interaction.response.send_message("Only assigned managers can submit tactics for their side.", ephemeral=True)
-                return
-            if self.session.state.status not in {"setup"}:
-                await interaction.response.send_message("Tactics submissions are closed for this match.", ephemeral=True)
-                return
-
-            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
-                await self.cog._handle_tactics_submission(inter, self.session, side, updates, summary, self)
-
-            await interaction.response.send_modal(TacticsTextModal(on_submit))
-        except Exception:
-            logger.exception("Failed to open tactics modal (setup)")
-            try:
-                if not interaction.response.is_done():
-                    await interaction.response.send_message("Failed to open tactics form. Please try again.", ephemeral=True)
-                else:
-                    await interaction.followup.send("Failed to open tactics form. Please try again.", ephemeral=True)
+                    await interaction.followup.send("Failed to open setup form. Please try again.", ephemeral=True)
             except Exception:
                 pass
 
@@ -1003,7 +974,7 @@ class SimCog(commands.Cog):
         # Fast in-memory lookup; avoid DB load before modal responses.
         session = self.bot.match_service.sessions.get(match_id)
 
-        if action in {"lineup", "tactics"}:
+        if action in {"setup", "lineup", "tactics"}:
             # Modal must be the initial response. Validate quickly from memory when possible;
             # always revalidate in modal submit callback.
             if session is not None:
@@ -1015,35 +986,7 @@ class SimCog(commands.Cog):
                     await self._safe_send(interaction, "Submissions are closed for this match.", ephemeral=True)
                     return
 
-            if action == "lineup":
-                async def on_submit_lineup(inter: discord.Interaction, payload: dict[str, Any]):
-                    try:
-                        if not inter.response.is_done():
-                            await inter.response.defer(ephemeral=True)
-                    except Exception:
-                        pass
-                    try:
-                        sess = await self._get_session_for_interaction(match_id)
-                        if sess is None:
-                            await self._safe_send(inter, "This match session is no longer available.", ephemeral=True)
-                            return
-                        s = self._resolve_side_for_session(sess, inter.user.id if inter.user else None)
-                        if not s:
-                            await self._safe_send(inter, "Only assigned managers can submit this lineup.", ephemeral=True)
-                            return
-                        await self._handle_lineup_submission(inter, sess, s, payload, None)
-                    except Exception:
-                        logger.exception("ms:lineup modal submit failed match_id=%s", match_id)
-                        await self._safe_send(inter, "Failed to submit lineup. Please try again.", ephemeral=True)
-                try:
-                    await interaction.response.send_modal(LineupSubmitModal(on_submit_lineup))
-                except Exception:
-                    logger.exception("ms:lineup send_modal failed match_id=%s", match_id)
-                    await self._safe_send(interaction, "Failed to open lineup form. Please retry, or use /lineup.", ephemeral=True)
-                return
-
-            # tactics
-            async def on_submit_tactics(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
+            async def on_submit_setup(inter: discord.Interaction, payload: dict[str, Any]):
                 try:
                     if not inter.response.is_done():
                         await inter.response.defer(ephemeral=True)
@@ -1056,17 +999,17 @@ class SimCog(commands.Cog):
                         return
                     s = self._resolve_side_for_session(sess, inter.user.id if inter.user else None)
                     if not s:
-                        await self._safe_send(inter, "Only assigned managers can submit tactics for this side.", ephemeral=True)
+                        await self._safe_send(inter, "Only assigned managers can submit for their side.", ephemeral=True)
                         return
-                    await self._handle_tactics_submission(inter, sess, s, updates, summary, None)
+                    await self._handle_setup_submission(inter, sess, s, payload, None)
                 except Exception:
-                    logger.exception("ms:tactics modal submit failed match_id=%s", match_id)
-                    await self._safe_send(inter, "Failed to save tactics. Please try again, or use /tactics.", ephemeral=True)
+                    logger.exception("ms:setup modal submit failed match_id=%s action=%s", match_id, action)
+                    await self._safe_send(inter, "Failed to submit setup. Please try again.", ephemeral=True)
             try:
-                await interaction.response.send_modal(TacticsTextModal(on_submit_tactics))
+                await interaction.response.send_modal(MatchSetupSubmitModal(on_submit_setup))
             except Exception:
-                logger.exception("ms:tactics send_modal failed match_id=%s", match_id)
-                await self._safe_send(interaction, "Failed to open tactics form. Please retry, or use /tactics.", ephemeral=True)
+                logger.exception("ms:setup send_modal failed match_id=%s action=%s", match_id, action)
+                await self._safe_send(interaction, "Failed to open setup form. Please try again.", ephemeral=True)
             return
 
         # Non-modal actions: defer immediately to avoid 3s timeout
@@ -1437,7 +1380,7 @@ class SimCog(commands.Cog):
             except Exception:
                 pass
 
-    async def _handle_tactics_submission(self, interaction: discord.Interaction, session, side: str, updates: dict[str, Any], summary: str | None, view: ManagerSetupView | None = None):
+    async def _handle_tactics_submission(self, interaction: discord.Interaction, session, side: str, updates: dict[str, Any], summary: str | None, view: ManagerSetupView | None = None, *, raw_text: str = ""):
         try:
             if not interaction.response.is_done():
                 await interaction.response.defer(ephemeral=True)
@@ -1455,6 +1398,12 @@ class SimCog(commands.Cog):
             # Apply privately
             from services.tactics_service import normalize_tactics as _norm
             team.tactics = _norm({**(team.tactics or {}), **(updates or {})})
+            raw = str(raw_text or "").strip()
+            if raw:
+                sub[f"{side}_tactics_text"] = raw[:4000]
+                sub[f"{side}_setup_tactics_text"] = raw[:4000]
+            if summary:
+                sub[f"{side}_tactics_summary"] = str(summary)[:1000]
             sub[f"{side}_tactics_submitted"] = True
             sub[f"{side}_tactics_submitted_at"] = datetime.now(timezone.utc).isoformat()
             await session.save()
@@ -1467,6 +1416,127 @@ class SimCog(commands.Cog):
             logger.exception("Failed to handle tactics submission")
             try:
                 await interaction.followup.send("Failed to save tactics. Please try again.", ephemeral=True)
+            except Exception:
+                pass
+
+    async def _handle_setup_submission(self, interaction: discord.Interaction, session, side: str, payload: dict[str, Any], view: ManagerSetupView | None = None):
+        """Handle one-message setup submission containing both lineup and tactics."""
+        try:
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=True)
+        except Exception:
+            logger.exception("Failed to defer setup submission interaction")
+        try:
+            if self._side_manager_id(session, side) != interaction.user.id:
+                await interaction.followup.send("Only the assigned manager can submit for this side.", ephemeral=True)
+                return
+            if session.state.status != "setup":
+                await interaction.followup.send("Match setup submissions are closed for this match.", ephemeral=True)
+                return
+
+            sub = session.state.submission or {}
+            if sub.get(f"{side}_lineup_submitted") and sub.get(f"{side}_tactics_submitted"):
+                await interaction.followup.send("Your lineup and tactics are already submitted for this match.", ephemeral=True)
+                return
+            team = session.state.team(side)
+            squad = await self.bot.football_data.get_squad(team.team.api_id)
+
+            # --- lineup ---
+            try:
+                lu = parse_lineup_submission(
+                    str(payload.get("formation", "") or ""),
+                    str(payload.get("starters_raw", "") or ""),
+                    str(payload.get("bench_raw", "") or ""),
+                    squad,
+                    team.team.api_id,
+                    team.team.name,
+                )
+            except LineupValidationError as e:
+                await interaction.followup.send(f"Lineup invalid: {e}", ephemeral=True)
+                return
+            except Exception:
+                logger.exception("Setup lineup parse failed")
+                await interaction.followup.send("Could not validate lineup. Please check names/numbers and try again.", ephemeral=True)
+                return
+
+            squad_by_id = {int(p.get("api_id") or 0): p for p in squad}
+            unavailable = []
+            for e in list(lu.starters) + list(lu.bench):
+                p = squad_by_id.get(int(e.player_api_id))
+                if not p:
+                    continue
+                status = str(p.get("status") or "active").lower()
+                if p.get("injured") or status in {"injured", "unavailable", "suspended"}:
+                    unavailable.append(f"{e.name} ({status if status != 'active' else 'injured'})")
+            if unavailable:
+                await interaction.followup.send(
+                    "Lineup invalid: unavailable players selected: " + ", ".join(unavailable[:10]),
+                    ephemeral=True,
+                )
+                return
+
+            # --- tactics ---
+            raw_tactics = str(payload.get("tactics_text") or "").strip()
+            if not raw_tactics:
+                await interaction.followup.send("Tactics are required. Please include your tactical instructions in the tactics field.", ephemeral=True)
+                return
+
+            updates: dict[str, Any] = {}
+            summary: str | None = raw_tactics[:500]
+            try:
+                from services.tactics_service import normalize_tactics as _norm, parse_tactics_text_async, sanitize_tactics_summary, tactics_summary as _tac_summary
+                settings = getattr(getattr(interaction, "client", None), "settings", None)
+                updates = await parse_tactics_text_async(raw_tactics, settings=settings)
+                updates = _norm(updates)
+                parsed_summary = sanitize_tactics_summary(_tac_summary(updates))
+                if parsed_summary:
+                    summary = parsed_summary
+                elif raw_tactics:
+                    summary = raw_tactics[:500]
+            except Exception:
+                logger.exception("Setup tactics parse fallback to raw text")
+                updates = {}
+                summary = raw_tactics[:1000]
+
+            # --- apply both atomically in-memory then save once ---
+            team.lineup = lu
+            session.engine._init_ps(side, lu)
+            from engine.models import Player, PlayerAttributes
+            for p in squad:
+                key = session.state.player_key(side, int(p.get("api_id") or 0))
+                if key not in session.state.players_index:
+                    attrs = PlayerAttributes.from_dict(p.get("attributes") or {})
+                    session.state.players_index[key] = Player(
+                        api_id=int(p.get("api_id") or 0), name=p.get("name") or "Unknown", team_api_id=team.team.api_id,
+                        position=(p.get("position") or "MID").upper(), detailed_position=p.get("detailed_position"), number=p.get("number"),
+                        nationality=p.get("nationality"), age=p.get("age"), photo=p.get("photo"), injured=bool(p.get("injured", False)),
+                        attributes=attrs,
+                    )
+
+            from services.tactics_service import normalize_tactics as _norm2
+            team.tactics = _norm2({**(team.tactics or {}), **(updates or {})})
+
+            now = datetime.now(timezone.utc).isoformat()
+            sub[f"{side}_lineup_submitted"] = True
+            sub[f"{side}_lineup_submitted_at"] = now
+            sub[f"{side}_tactics_submitted"] = True
+            sub[f"{side}_tactics_submitted_at"] = now
+            sub[f"{side}_tactics_text"] = raw_tactics[:4000]
+            sub[f"{side}_setup_tactics_text"] = raw_tactics[:4000]
+            if summary:
+                sub[f"{side}_tactics_summary"] = str(summary)[:1000]
+
+            await session.save()
+
+            await interaction.followup.send(
+                f"✅ Setup submitted privately for **{team.team.name}** ({lu.formation}).\nLineup and tactics were received and will be used by the match engine.",
+                ephemeral=True,
+            )
+            await self._after_submission_update(session, side, view)
+        except Exception:
+            logger.exception("Failed to handle setup submission")
+            try:
+                await interaction.followup.send("Failed to submit setup. Please try again.", ephemeral=True)
             except Exception:
                 pass
 

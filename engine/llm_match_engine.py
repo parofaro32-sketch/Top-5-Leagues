@@ -246,8 +246,20 @@ class LLMMatchEngine:
             lines.append(f"- {b.name} pos={b.position or 'MID'}" + (f" OVR={ovr}" if ovr is not None else "") + f" morale={self._morale_label(b.player_api_id)}")
         # Tactics (private to this side, but LLM needs them to simulate; tactical privacy rule prevents leaking in commentary)
         tac = team.tactics or default_tactics()
-        lines.append("TACTICS (confidential, do not reveal to opponent in commentary):")
+        lines.append("TACTICS (CONFIDENTIAL - MUST FOLLOW EXACTLY, NEVER REVEAL IN COMMENTARY):")
         lines.append(json.dumps(tac, ensure_ascii=False))
+        try:
+            sub = self.state.submission or {}
+            raw_tactics = str(sub.get(f"{side}_tactics_text") or sub.get(f"{side}_setup_tactics_text") or "").strip()
+            tactics_summary = str(sub.get(f"{side}_tactics_summary") or "").strip()
+            if raw_tactics:
+                lines.append("MANAGER TACTICAL INSTRUCTIONS (MANDATORY - APPLY THROUGHOUT MATCH):")
+                lines.append(raw_tactics[:3000])
+            elif tactics_summary:
+                lines.append("MANAGER TACTICAL INSTRUCTIONS (MANDATORY - APPLY THROUGHOUT MATCH):")
+                lines.append(tactics_summary[:1500])
+        except Exception:
+            pass
         return "\n".join(lines)
 
     def _mode_label(self) -> str:
@@ -323,7 +335,8 @@ class LLMMatchEngine:
         return (
             "Begin the match simulation now using the exact fixture context below.\n"
             "Follow the system instructions exactly. Display starting lineups and kick off from 1' to 45', then stop at the first scheduled break.\n"
-            f"{mode_instr}\n\n"
+            f"{mode_instr}\n"
+            "IMPORTANT: Each side's TACTICS and MANAGER TACTICAL INSTRUCTIONS are mandatory. Simulate both teams according to their submitted tactics/instructions throughout the match (formation behavior, pressing, line height, tempo, build-up, transitions, width, marking, and any custom instructions). Do not reveal opponent tactics in commentary.\n\n"
             + "\n".join(ctx_lines)
             + "\n\n"
             f"=== HOME SIDE ({home_name}) ===\n{home}\n\n=== AWAY SIDE ({away_name}) ===\n{away}\n"

@@ -127,6 +127,56 @@ class LineupSubmitModal(discord.ui.Modal, title="Submit Lineup"):
                 await interaction.followup.send(f"Failed to submit lineup: {e}", ephemeral=True)
 
 
+class MatchSetupSubmitModal(discord.ui.Modal, title="Submit Tactics & Lineup"):
+    formation = discord.ui.TextInput(
+        label="Formation",
+        style=discord.TextStyle.short,
+        required=True,
+        max_length=20,
+        placeholder="e.g. 4-3-3",
+    )
+    starters = discord.ui.TextInput(
+        label="Starting XI (any format)",
+        style=discord.TextStyle.paragraph,
+        required=True,
+        max_length=2000,
+        placeholder="Paste 11 players in any format: names, numbers, commas, lines, etc.",
+    )
+    bench = discord.ui.TextInput(
+        label="Bench (optional, any format)",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=1200,
+        placeholder="Bench players in any format (optional)",
+    )
+    tactics = discord.ui.TextInput(
+        label="Tactics / instructions (LLM will follow)",
+        style=discord.TextStyle.paragraph,
+        required=True,
+        max_length=2000,
+        placeholder="e.g. 4-3-3 high press, play out from back, fast transitions, target left wing, stay compact when losing...",
+    )
+
+    def __init__(self, on_submit_data):
+        super().__init__()
+        self._on_submit_data = on_submit_data
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        payload = {
+            "formation": str(self.formation.value or "").strip(),
+            "starters_raw": str(self.starters.value or "").strip(),
+            "bench_raw": str(self.bench.value or "").strip(),
+            "tactics_text": str(self.tactics.value or "").strip(),
+        }
+        try:
+            await self._on_submit_data(interaction, payload)
+        except Exception as e:
+            if not interaction.response.is_done():
+                await interaction.response.send_message(f"Failed to submit setup: {e}", ephemeral=True)
+            else:
+                await interaction.followup.send(f"Failed to submit setup: {e}", ephemeral=True)
+
+
 class SubsTextModal(discord.ui.Modal, title="Submit Substitutions"):
     subs_text = discord.ui.TextInput(
         label="Substitutions (any format)",
