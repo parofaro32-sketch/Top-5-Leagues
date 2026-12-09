@@ -66,6 +66,7 @@ class LLMMatchEngine:
         self._initialized = False
         self._last_llm_text = ""
         self._empty_continue_count = 0
+        self._resume_fail_count = 0
         self._morale_map: dict[int, int] = {int(k): int(v) for k, v in (morale_map or {}).items()}
         # restore history if persisted
         try:
@@ -684,6 +685,9 @@ class LLMMatchEngine:
         if self.state.status == "finished":
             return StepResult(events=[], finished=True)
 
+        if self.state.status == "error":
+            return StepResult(events=[], finished=True)
+
         if self.is_waiting_for_break_decisions():
             return StepResult(events=[], break_reached=self.state.pending_break)
 
@@ -691,13 +695,21 @@ class LLMMatchEngine:
             # start() not called through normal flow; do it
             evs = await self.start()
             br = self.state.pending_break
-            fin = self.state.status == "finished"
+            fin = self.state.status in {"finished", "error"}
             return StepResult(events=evs, break_reached=br, finished=fin)
 
         # If running but no pending segment, prompt LLM to continue (recovery).
-        if self._empty_continue_count >= 2:
+        if self._empty_continue_count >= 3:
             logger.warning("LLMMatchEngine: empty continue limit reached match_id=%s", self.state.id)
-            return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
+            err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
+            detail = f"Match simulation stalled (LLM did not respond after retries: {err}). Match marked as error to avoid an infinite loop."
+            self.state.status = "error"
+            self.state.phase = "error"
+            self.state.pending_break = None
+            self._pending_break = None
+            self._pending_finished = True
+            self._pending_segment_events = []
+            return StepResult(events=[self._emit("error", payload={"detail": detail, "llm_error": err[:500]}, commentary=detail)], finished=True)
         self._empty_continue_count += 1
         try:
             self._ensure_llm()
@@ -708,7 +720,18 @@ class LLMMatchEngine:
             )
             resp = await self._call_llm(cont_msg, temperature=0.7, max_tokens=3000)
             if not resp:
-                return StepResult(events=[], break_reached=self.state.pending_break, finished=(self.state.status == "finished"))
+                err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
+                if self._empty_continue_count >= 3:
+                    detail = f"Match simulation stalled (LLM did not respond: {err}). Match marked as error to avoid an infinite loop."
+                    self.state.status = "error"
+                    self.state.phase = "error"
+                    self.state.pending_break = None
+                    self._pending_break = None
+                    self._pending_finished = True
+                    self._pending_segment_events = []
+                    return StepResult(events=[self._emit("error", payload={"detail": detail, "llm_error": err[:500]}, commentary=detail)], finished=True)
+                logger.warning("LLMMatchEngine continue recovery got no response match_id=%s attempt=%s err=%s", self.state.id, self._empty_continue_count, err[:300])
+                return StepResult(events=[], break_reached=self.state.pending_break, finished=False)
             self._update_state_from_text(resp)
             br, finished = self._detect_break(resp)
             evs = self._make_text_events(resp)
@@ -755,12 +778,43 @@ class LLMMatchEngine:
 
         # Build message with manager decisions
         msg = self._build_resume_message(br)
-        resp = await self._call_llm(msg, temperature=0.7, max_tokens=4000)
-        if not resp:
+
+        # Retry LLM a few times. Timeouts / transient provider issues are common around breaks.
+        resp: str | None = None
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            resp = await self._call_llm(msg, temperature=0.7, max_tokens=4000)
+            if isinstance(resp, str) and resp.strip():
+                break
             err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
-            detail = f"Match simulation could not continue after {br} (LLM error: {err}). Retrying may help."
-            # keep break state so they can retry
-            return [self._emit("error", payload={"detail": detail}, commentary=detail)]
+            logger.warning(
+                "LLM resume_after_break no response match_id=%s break=%s attempt=%s/%s err=%s",
+                getattr(self.state, "id", "?"), br, attempt, max_attempts, err[:300],
+            )
+            if attempt < max_attempts:
+                # Small backoff before retrying the same break resume.
+                await asyncio.sleep(1.5 * attempt)
+
+        if not resp:
+            self._resume_fail_count = int(getattr(self, "_resume_fail_count", 0) or 0) + 1
+            err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
+            detail = (
+                f"Match simulation could not continue after {br} (LLM error: {err}). "
+                "The LLM provider did not return a usable response after retries. "
+                "Match marked as stalled/error to avoid an infinite retry loop. Please retry /play or start the match again."
+            )
+            # Mark terminal to prevent infinite break-resume loops in the match flow.
+            self.state.pending_break = None
+            self.state.home_break_decision_done = True
+            self.state.away_break_decision_done = True
+            self.state.status = "error"
+            self.state.phase = "error"
+            self._pending_break = None
+            self._pending_finished = True
+            self._pending_segment_events = []
+            return [self._emit("error", payload={"detail": detail, "break": br, "llm_error": err[:500]}, commentary=detail)]
+
+        self._resume_fail_count = 0
 
         # Clear break flags
         self.state.pending_break = None
