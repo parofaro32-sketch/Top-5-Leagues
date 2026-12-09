@@ -36,6 +36,10 @@ class LLMService:
         self._cache: dict[str, tuple[float, str]] = {}
         self._cache_ttl_s: float = 120.0
         self._cache_max: int = 64
+        # Models that returned permanent "not found / unavailable" errors (per provider).
+        # Avoids retrying dead model IDs every request (e.g. decommissioned Gemini models).
+        self._bad_models: dict[str, float] = {}  # key "provider:model" -> timestamp
+        self._bad_model_ttl_s: float = 6 * 60 * 60.0
 
     @property
     def enabled(self) -> bool:
@@ -135,7 +139,6 @@ class LLMService:
                 configured=list(getattr(self.settings, "llm_models", None) or []),
                 defaults=[
                     "gemini-3.5-flash-lite",
-                    "gemini-2.5-flash-lite",
                 ],
             )
             providers.append({
@@ -203,9 +206,9 @@ class LLMService:
         primary = str(model or self.settings.llm_model or "").strip()
         configured = [str(m or "").strip() for m in (getattr(self.settings, "llm_models", None) or []) if str(m or "").strip()]
         # Built-in fallbacks for common Gemini OpenAI-compatible model IDs.
+        # NOTE: gemini-2.5-flash-lite was decommissioned for new users (404); do not default to it.
         fallbacks = [
             "gemini-3.5-flash-lite",
-            "gemini-2.5-flash-lite",
         ]
         out: list[str] = []
         for m in [primary, *configured, *fallbacks]:
@@ -221,7 +224,7 @@ class LLMService:
         if status != 400:
             return False
         b = (body or "").lower()
-        return any(k in b for k in ["model", "not found", "unsupported", "does not exist", "invalid model", "unknown model"])
+        return any(k in b for k in ["model", "not found", "unsupported", "does not exist", "invalid model", "unknown model", "no longer available"])
 
     @staticmethod
     def _is_response_format_error(status: int, body: str) -> bool:
@@ -229,6 +232,29 @@ class LLMService:
             return False
         b = (body or "").lower()
         return any(k in b for k in ["response_format", "json_object", "json schema", "unsupported"])
+
+    def _model_key(self, provider: str, model: str) -> str:
+        return f"{str(provider or '').strip().lower()}::{str(model or '').strip()}"
+
+    def _is_bad_model(self, provider: str, model: str) -> bool:
+        key = self._model_key(provider, model)
+        ts = self._bad_models.get(key)
+        if not ts:
+            return False
+        if (time.time() - float(ts)) > self._bad_model_ttl_s:
+            try:
+                del self._bad_models[key]
+            except Exception:
+                pass
+            return False
+        return True
+
+    def _mark_bad_model(self, provider: str, model: str, reason: str = "") -> None:
+        key = self._model_key(provider, model)
+        if not key.strip(":"):
+            return
+        self._bad_models[key] = time.time()
+        logger.warning("LLM marked model unavailable provider=%s model=%s reason=%s", provider, model, (reason or "")[:200])
 
     async def chat(
         self,
@@ -274,7 +300,8 @@ class LLMService:
         requested_model = str(model or "").strip()
         last_error: str | None = None
         _timeout_s = int(getattr(self.settings, "llm_timeout", 45) or 45)
-        overall_deadline = time.monotonic() + float(max(20, min(_timeout_s * 2, 45)))
+        # Allow enough room for one timeout + one retry on the same model.
+        overall_deadline = time.monotonic() + float(max(30, min(_timeout_s * 2, 70)))
 
         def _deadline_exceeded() -> bool:
             return time.monotonic() >= overall_deadline
@@ -324,6 +351,7 @@ class LLMService:
             i = 0
             rotations = 0
             provider_dead = False
+            timeout_retries_for_model: dict[str, int] = {}
             while i < len(models):
                 if _deadline_exceeded():
                     last_error = last_error or "overall_deadline_exceeded"
@@ -331,6 +359,11 @@ class LLMService:
                     provider_dead = True
                     break
                 m = models[i]
+                if self._is_bad_model(prov_name, m):
+                    logger.info("LLM skipping known-unavailable model provider=%s model=%s", prov_name, m)
+                    last_error = last_error or f"model_unavailable provider={prov_name} model={m}"
+                    i += 1
+                    continue
                 prov_state["key_index"] = int(prov_state.get("key_index") or 0) % max(1, len(api_keys))
                 key_idx = int(prov_state.get("key_index") or 0)
                 current_key = api_keys[key_idx]
@@ -464,6 +497,8 @@ class LLMService:
 
                             if self._is_model_error(resp_status or 0, raw):
                                 _log_failure(resp_status or 0, prov_name, m, raw)
+                                # Permanent for this model ID (e.g. decommissioned/not available to new users).
+                                self._mark_bad_model(prov_name, m, raw)
                                 if i < len(models) - 1:
                                     i += 1
                                     continue
@@ -489,10 +524,38 @@ class LLMService:
                             break
                 except Exception as e:
                     last_error = str(e)
+                    is_timeout = isinstance(e, (asyncio.TimeoutError, TimeoutError)) or "timeout" in str(e).lower()
                     logger.exception("LLM chat request failed provider=%s model=%s", prov_name, m)
+                    # Transient timeout on the current model: retry same model once before falling back.
+                    if is_timeout:
+                        tries = int(timeout_retries_for_model.get(m, 0))
+                        if tries < 1 and not _deadline_exceeded():
+                            timeout_retries_for_model[m] = tries + 1
+                            logger.info("LLM retrying same model after timeout provider=%s model=%s attempt=%s", prov_name, m, tries + 2)
+                            await asyncio.sleep(0.8)
+                            continue
                     if i < len(models) - 1:
                         i += 1
                         continue
+                    # If this was the last model but the only failure was a transient timeout,
+                    # do one more pass over the same provider models that are not known-bad,
+                    # as long as we have overall deadline budget (prevents premature exhaustion
+                    # when the fallback model was dead).
+                    if is_timeout and not _deadline_exceeded():
+                        alt = None
+                        for j in range(len(models)):
+                            cand = models[j]
+                            if cand == m:
+                                continue
+                            if self._is_bad_model(prov_name, cand):
+                                continue
+                            # allow one retry of a non-bad candidate that we haven't timeout-retried twice
+                            if int(timeout_retries_for_model.get(cand, 0)) < 1:
+                                alt = j
+                                break
+                        if alt is not None:
+                            i = alt
+                            continue
                     provider_dead = True
                     break
 

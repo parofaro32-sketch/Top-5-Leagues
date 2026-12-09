@@ -2332,6 +2332,8 @@ class SimCog(commands.Cog):
 
             # Main loop: always drive simulation forward until full time
             loop_guard = 0
+            stalled_break_resume_count = 0
+            last_break_resume_key = None
             while session.state.status != "finished":
                 loop_guard += 1
                 if loop_guard % 5 == 1 or session.state.pending_break or session.state.status == "setup":
@@ -2376,6 +2378,47 @@ class SimCog(commands.Cog):
                             session.state.id, pending, len(evs or []), session.state.status, session.state.phase, session.state.minute, session.state.pending_break,
                         )
                         await self._send_events_live(channel, evs, delay=3.0, state=session.state)
+
+                        # Defense-in-depth: if resume made no progress (same break still pending), avoid infinite loops.
+                        resume_key = (
+                            str(pending),
+                            str(session.state.status),
+                            str(session.state.phase),
+                            int(getattr(session.state, "minute", 0) or 0),
+                            str(session.state.pending_break),
+                        )
+                        if session.state.pending_break == pending and session.state.status in {"halftime", "break"}:
+                            if resume_key == last_break_resume_key:
+                                stalled_break_resume_count += 1
+                            else:
+                                last_break_resume_key = resume_key
+                                stalled_break_resume_count = 1
+                            if stalled_break_resume_count >= 2:
+                                logger.error(
+                                    "MATCH_FLOW aborting stalled break resume loop match_id=%s break=%s attempts=%s",
+                                    session.state.id, pending, stalled_break_resume_count,
+                                )
+                                try:
+                                    _llm_obj = getattr(getattr(session, 'engine', None), 'llm', None)
+                                    _last_err = getattr(_llm_obj, 'last_error', None) if _llm_obj is not None else None
+                                    await channel.send(_clamp(
+                                        f"⚠️ Match `{session.state.id}` is stuck at {pending} because the LLM could not advance the simulation. "
+                                        f"Last LLM error: {str(_last_err or 'unknown')[:300]}. "
+                                        "Please try again later or restart the match."
+                                    ))
+                                except Exception:
+                                    pass
+                                try:
+                                    session.state.status = "error"
+                                    session.state.phase = "error"
+                                    session.state.pending_break = None
+                                    await session.save()
+                                except Exception:
+                                    pass
+                                break
+                        else:
+                            stalled_break_resume_count = 0
+                            last_break_resume_key = None
                         continue
 
                     # Start or simulate next segment (setup/normal)
@@ -2413,6 +2456,13 @@ class SimCog(commands.Cog):
                             session.state.id, len(kickoff_evs or []), len(evs or []), session.state.status, session.state.phase, session.state.minute, session.state.pending_break,
                         )
                     elif session.state.status == "finished":
+                        break
+                    elif session.state.status == "error":
+                        logger.warning("MATCH_FLOW engine error terminal state match_id=%s", session.state.id)
+                        try:
+                            await channel.send(_clamp(f"⚠️ Match `{session.state.id}` stopped due to an engine/LLM error. Check logs and start a new match if needed."))
+                        except Exception:
+                            pass
                         break
                     else:
                         interval_msg = _interval_text_for_state(session.state)
