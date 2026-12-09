@@ -10,7 +10,7 @@ from typing import Any, Awaitable, Callable
 
 logger = logging.getLogger(__name__)
 
-from engine.ai_manager import decide_ai_break_actions, generate_ai_lineup, generate_ai_tactics
+from engine.ai_manager import decide_ai_break_actions, decide_ai_break_actions_llm, generate_ai_lineup, generate_ai_tactics
 from engine.match_engine import MatchEngine
 from engine.models import Lineup, MatchState, Player, Team, default_tactics, new_match_id
 from engine.report import break_status, full_time_report
@@ -223,12 +223,24 @@ class ActiveMatchSession:
             await self.save()
             return evs
 
+    async def _decide_ai_actions_for_side(self, side: str) -> dict[str, Any]:
+        # Prefer LLM-driven manager decisions for bot sides; fallback to deterministic.
+        llm = getattr(self, "llm_service", None)
+        if llm is not None and getattr(llm, "enabled", False):
+            try:
+                actions = await decide_ai_break_actions_llm(self.state, side, llm)
+                if isinstance(actions, dict):
+                    return actions
+            except Exception:
+                logger.exception("LLM AI break decision failed side=%s match_id=%s", side, getattr(self.state, "id", None))
+        return decide_ai_break_actions(self.state, side)
+
     async def auto_resolve_ai_sides_if_ready(self) -> list[dict[str, Any]]:
         async with self.lock:
             self.recover_manager_ids()
             evs: list[dict[str, Any]] = []
             if self.home_manager_id is None and not self.state.home_break_decision_done and self.state.pending_break:
-                actions = decide_ai_break_actions(self.state, "home")
+                actions = await self._decide_ai_actions_for_side("home")
                 for sub in actions.get("substitutions", []):
                     try:
                         evs.append(self.engine.apply_substitution("home", int(sub["off_player_id"]), int(sub["on_player_id"]), reason=sub.get("reason") or "tactical/freshness"))
@@ -247,7 +259,7 @@ class ActiveMatchSession:
                         pass
                 self.engine.mark_break_decision("home", True)
             if self.away_manager_id is None and not self.state.away_break_decision_done and self.state.pending_break:
-                actions = decide_ai_break_actions(self.state, "away")
+                actions = await self._decide_ai_actions_for_side("away")
                 for sub in actions.get("substitutions", []):
                     try:
                         evs.append(self.engine.apply_substitution("away", int(sub["off_player_id"]), int(sub["on_player_id"]), reason=sub.get("reason") or "tactical/freshness"))

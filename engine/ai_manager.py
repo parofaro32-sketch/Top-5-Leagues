@@ -162,3 +162,136 @@ def decide_ai_break_actions(state: MatchState, side: Side, rng: random.Random | 
     tu = {k: v for k, v in tu.items() if v}
     actions["tactics_updates"] = tu
     return actions
+
+
+async def decide_ai_break_actions_llm(state: MatchState, side: Side, llm_service, rng: random.Random | None = None) -> dict[str, Any]:
+    """LLM-driven AI manager decision for break subs/tactics. Falls back to deterministic on failure."""
+    rng = rng or random.Random((state.rng_seed or 0) + state.minute + (101 if side == "home" else 203))
+    # Build context
+    team = state.team(side)
+    opp = state.team(state.opp_side(side))
+    on_pitch = [ps for ps in state.player_states.values() if ps.team_side == side and ps.on_pitch and not ps.red_card]
+    bench = [ps for ps in state.player_states.values() if ps.team_side == side and not ps.on_pitch and not ps.red_card and not ps.injured and ps.substituted_out_minute is None]
+    used_subs = int(getattr(team, "substitutions_made", 0) or 0)
+    subs_left = max(0, 5 - used_subs)
+
+    def _p(ps):
+        return {
+            "id": int(ps.player_api_id),
+            "name": ps.name,
+            "pos": ps.position,
+            "rating": round(float(getattr(ps, "rating", 6.5) or 6.5), 1),
+            "stamina": round(float(getattr(ps, "stamina", 100) or 100), 1),
+            "goals": int(getattr(ps, "goals", 0) or 0),
+            "assists": int(getattr(ps, "assists", 0) or 0),
+            "yellow": int(getattr(ps, "yellow_cards", 0) or 0),
+            "minutes": int(getattr(ps, "minutes_played", 0) or 0),
+        }
+
+    payload = {
+        "match": {
+            "minute": int(getattr(state, "minute", 0) or 0),
+            "phase": str(getattr(state, "phase", "")),
+            "break": str(getattr(state, "pending_break", "")),
+            "score": {"for": int(team.score), "against": int(opp.score)},
+            "team": team.team.name,
+            "opponent": opp.team.name,
+            "formation": (team.lineup.formation if team.lineup else ""),
+            "tactics": team.tactics or {},
+            "subs_made": used_subs,
+            "subs_left": subs_left,
+        },
+        "on_pitch": [_p(ps) for ps in on_pitch],
+        "bench": [_p(ps) for ps in bench],
+    }
+
+    import json, re
+    sys = (
+        "You are a real football manager making in-match decisions. "
+        "Return ONLY valid JSON. No markdown. "
+        "Choose realistic substitutions/tactical tweaks based on score, minute, stamina, ratings, cards, and bench options. "
+        "Be decisive but not chaotic. Use 0-3 subs max this break and never exceed subs_left. "
+        "Only use player IDs from on_pitch for off_player_id and bench for on_player_id. "
+        "Do not invent players. "
+        "JSON schema: {\"substitutions\":[{\"off_player_id\":int,\"on_player_id\":int,\"reason\":str}],"
+        "\"tactics_updates\":{\"attacking\":{...},\"defensive\":{...}},\"notes\":[str]}"
+    )
+    user = "Decide break actions for this team:\n" + json.dumps(payload, ensure_ascii=False)
+    try:
+        resp = await llm_service.chat(
+            [{"role":"system","content":sys},{"role":"user","content":user}],
+            temperature=0.4,
+            max_tokens=500,
+        )
+    except Exception:
+        resp = None
+    if not resp:
+        return decide_ai_break_actions(state, side, rng)
+
+    # Parse JSON
+    data = None
+    try:
+        m = re.search(r"\{.*\}", resp, flags=re.DOTALL)
+        if m:
+            data = json.loads(m.group(0))
+    except Exception:
+        data = None
+    if not isinstance(data, dict):
+        return decide_ai_break_actions(state, side, rng)
+
+    # Validate/sanitize
+    on_ids = {int(ps.player_api_id) for ps in on_pitch}
+    bench_ids = {int(ps.player_api_id) for ps in bench}
+    by_id = {int(ps.player_api_id): ps for ps in (on_pitch + bench)}
+    used_off = set()
+    used_on = set()
+    subs = []
+    for item in (data.get("substitutions") or [])[:max(0, min(3, subs_left))]:
+        if not isinstance(item, dict):
+            continue
+        try:
+            off_id = int(item.get("off_player_id"))
+            on_id = int(item.get("on_player_id"))
+        except Exception:
+            continue
+        if off_id not in on_ids or on_id not in bench_ids:
+            continue
+        if off_id in used_off or on_id in used_on:
+            continue
+        off = by_id.get(off_id)
+        on = by_id.get(on_id)
+        if not off or not on:
+            continue
+        subs.append({
+            "off_player_id": off_id,
+            "off_name": off.name,
+            "on_player_id": on_id,
+            "on_name": on.name,
+            "reason": str(item.get("reason") or "tactical change")[:120],
+        })
+        used_off.add(off_id)
+        used_on.add(on_id)
+
+    tactics_updates = data.get("tactics_updates") if isinstance(data.get("tactics_updates"), dict) else {}
+    # sanitize tactics updates to known shapes only
+    safe_tu: dict[str, Any] = {}
+    for section in ("attacking", "defensive"):
+        sec = tactics_updates.get(section)
+        if isinstance(sec, dict):
+            clean = {}
+            for k, v in sec.items():
+                if not isinstance(k, str):
+                    continue
+                if isinstance(v, (str, int, float, bool)):
+                    clean[k[:40]] = v
+            if clean:
+                safe_tu[section] = clean
+
+    notes = data.get("notes") if isinstance(data.get("notes"), list) else []
+    notes = [str(x)[:120] for x in notes if str(x).strip()][:4]
+
+    # If LLM gave nothing useful, fallback to deterministic
+    if not subs and not safe_tu and not notes:
+        return decide_ai_break_actions(state, side, rng)
+
+    return {"substitutions": subs, "tactics_updates": safe_tu, "notes": notes}

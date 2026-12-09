@@ -1081,6 +1081,27 @@ class SimCog(commands.Cog):
 
         session = self.bot.match_service.sessions.get(match_id)
 
+        if action == "touchline":
+            if session is None:
+                session = await self._get_session_for_interaction(match_id)
+            if session is None:
+                await self._safe_send(interaction, "This match session is no longer available.", ephemeral=True)
+                return
+            side = self._resolve_side_for_session(session, uid)
+            if not side:
+                await self._safe_send(interaction, "Only assigned human managers can use touchline interactions during this match.", ephemeral=True)
+                return
+            if session.state.status in {"finished", "cancelled"} or not session.state.pending_break:
+                await self._safe_send(interaction, "Touchline interactions are only available during tactical breaks.", ephemeral=True)
+                return
+            try:
+                from bot.ui.touchline_views import open_touchline_panel
+                await open_touchline_panel(interaction, session, bot=self.bot)
+            except Exception:
+                logger.exception("br:touchline failed match_id=%s", match_id)
+                await self._safe_send(interaction, "Failed to open touchline panel. Please try again.", ephemeral=True)
+            return
+
         if action == "submit":
             # Modal must be the initial response. Fast in-memory validation when possible.
             if session is not None:
@@ -1897,6 +1918,7 @@ class SimCog(commands.Cog):
             "half_time", "full_time", "tactical_break", "break_resume",
             "kickoff", "second_half_kickoff", "stoppage_time",
             "llm_commentary", "error",
+            "touchline_interaction",
         }
         NOTABLE = {
             "shot", "save", "block", "chance", "penalty_awarded", "yellow_card",

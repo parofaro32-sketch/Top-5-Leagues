@@ -434,18 +434,23 @@ def parse_lineup_text_block(text: str) -> list[str]:
         if not s:
             continue
         # skip pure headers/labels
-        if re.match(r"^(formation|starters?|starting\s*xi|starting\s*11|line\s*up|lineup|bench|subs?|substitutes?|reserves?|xi)\s*[:\-]?\s*$", s, re.IGNORECASE):
+        if re.match(r"^(formation|starters?|starting\s*xi|starting\s*11|starting\s*line\s*up|starting\s*lineup|line\s*up|lineup|bench|subs?|substitutes?|reserves?|xi|team)\s*[:\-]?\s*$", s, re.IGNORECASE):
             continue
         # remove "Formation: 4-3-3" inline
         m_form = re.match(r"^formation\s*[:\-]\s*([0-9]{1}-[0-9\-]{1,7})\s*$", s, re.IGNORECASE)
         if m_form:
             continue
+        # strip inline labels like "Starting lineup:" / "Lineup:" / "XI:" while keeping content
+        s = re.sub(r"^(?:starting\s*(?:xi|11|line\s*up|lineup)|line\s*up|lineup|starting\s*eleven|xi|starters?|subs?|bench|reserves?)\s*[:\-]\s*", "", s, flags=re.IGNORECASE).strip()
         # strip leading numbering like "1. " or "- "
         s = re.sub(r"^\s*(?:\d+[\).\-\:]\s*|[-*•]\s*)", "", s).strip()
         # strip role/slot prefix like "GK:" "RB:" "ST -"
         s = re.sub(r"^(GK|CB|LB|RB|LWB|RWB|CDM|CM|CAM|LM|RM|LW|RW|ST|CF|DEF|MID|FWD)\s*[:\-]\s*", "", s, flags=re.IGNORECASE).strip()
         # strip trailing standalone role token
         s = re.sub(r"\s*[:\-]\s*(GK|CB|LB|RB|LWB|RWB|CDM|CM|CAM|LM|RM|LW|RW|ST|CF|DEF|MID|FWD)\s*$", "", s, flags=re.IGNORECASE).strip()
+        # skip obvious tactic/instruction lines that leaked into lineup parsing
+        if re.match(r"^(tactics?|instructions?|game\s*plan|play\s*style|approach|mentality|pressing|formation\s*notes?)\s*[:\-]?", s, re.IGNORECASE) and len(s.split()) > 2:
+            continue
         if s:
             out.append(s)
     return out
@@ -848,7 +853,7 @@ def split_combined_setup_message(text: str) -> dict[str, str]:
             tactics_text = ""
 
     # 3) Remove lineup labels from lineup part (keep formation text for parser)
-    lineup_clean = re.sub(r"(?im)^\s*(line\s*up|lineup|starting\s*xi|starters?|team)\s*[:\-]\s*", "", lineup_part).strip()
+    lineup_clean = re.sub(r"(?im)^\s*(starting\s*line\s*up|starting\s*lineup|starting\s*xi|starting\s*11|starting\s*eleven|line\s*up|lineup|starters?|team|xi)\s*[:\-]\s*", "", lineup_part).strip()
     starters_raw, bench_raw = _split_starters_bench(lineup_clean)
     if not bench_raw.strip():
         starters_raw2, bench_raw2 = _split_starters_bench(lineup_part)
