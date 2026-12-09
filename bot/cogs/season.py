@@ -971,30 +971,58 @@ class SeasonCog(commands.Cog):
 
         league_key = league.value if league else None
         ss = self.bot.season_service
-        season = await ss.get_active_season(interaction.guild_id, league_key=league_key)
-        if not season:
+
+        # Find active seasons to archive. If league specified, archive all active duplicates for that league.
+        if league_key:
+            rows = await ss.db.fetchall(
+                "SELECT * FROM seasons WHERE guild_id IS ? AND league_key=? AND status='active' ORDER BY created_at DESC",
+                (interaction.guild_id, league_key),
+            )
+            seasons = [dict(r) for r in rows]
+            if not seasons and interaction.guild_id is not None:
+                rows = await ss.db.fetchall(
+                    "SELECT * FROM seasons WHERE league_key=? AND status='active' ORDER BY created_at DESC",
+                    (league_key,),
+                )
+                seasons = [dict(r) for r in rows]
+        else:
+            season = await ss.get_active_season(interaction.guild_id, league_key=None)
+            seasons = [season] if season else []
+
+        if not seasons:
             msg = "No active season found for that league." if league_key else "No active season found."
             await interaction.followup.send(embed=error_embed("No Active Season", msg), ephemeral=True)
             return
 
+        archived_rows = []
         try:
-            archived = await ss.archive_season(str(season["id"]))
+            for srow in seasons:
+                sid = str(srow.get("id") or "")
+                if not sid:
+                    continue
+                archived = await ss.archive_season(sid)
+                if archived:
+                    archived_rows.append(archived)
         except Exception as e:
             logger.exception("archive season failed")
             await interaction.followup.send(embed=error_embed("Archive Failed", str(e)), ephemeral=True)
             return
 
-        if not archived:
+        if not archived_rows:
             await interaction.followup.send(embed=error_embed("Archive Failed", "Season could not be archived."), ephemeral=True)
             return
 
-        name = archived.get("name") or LEAGUE_DISPLAY.get(archived.get("league_key"), archived.get("league_key"))
+        lines = []
+        for a in archived_rows:
+            name = a.get("name") or LEAGUE_DISPLAY.get(a.get("league_key"), a.get("league_key"))
+            lines.append(f"• **{name}** (`{a.get('id')}`) — {LEAGUE_DISPLAY.get(a.get('league_key'), a.get('league_key'))}")
+        extra = ""
+        if len(archived_rows) > 1:
+            extra = "\n\nMultiple active seasons were found for this league and were all archived to avoid confusion."
         await interaction.followup.send(
             embed=success_embed(
                 "Season Archived",
-                f"Archived **{name}** (`{archived.get('id')}`).\n"
-                f"League: {LEAGUE_DISPLAY.get(archived.get('league_key'), archived.get('league_key'))}\n"
-                f"This season is no longer active and will not appear as the current selected league season."
+                "Archived the following season(s):\n" + "\n".join(lines) + extra + "\n\nArchived seasons are no longer active and will not appear as the current selected league season."
             ),
             ephemeral=True,
         )
@@ -1096,8 +1124,19 @@ class SeasonCog(commands.Cog):
                 return
             if reason == "ambiguous_team":
                 cands = res.get("candidates") or []
-                lines = [f"- **{c.get('team_name')}** ({c.get('season_name')})" for c in cands[:10]]
-                await interaction.followup.send(embed=error_embed("Ambiguous Team", "Multiple teams matched. Be more specific:\n" + "\n".join(lines)), ephemeral=True)
+                lines = []
+                for c in cands[:10]:
+                    tname = c.get("team_name") or "?"
+                    sname = c.get("season_name") or "Unknown season"
+                    lk = c.get("league_key") or ""
+                    try:
+                        from services.season_service import LEAGUE_DISPLAY as _LD
+                        lname = _LD.get(str(lk), str(lk))
+                    except Exception:
+                        lname = str(lk)
+                    suffix = f" — {lname}" if lname and str(lname) != str(sname) else ""
+                    lines.append(f"- **{tname}** ({sname}{suffix})")
+                await interaction.followup.send(embed=error_embed("Ambiguous Team", "Multiple teams matched. Be more specific (use full team name):\n" + "\n".join(lines)), ephemeral=True)
                 return
             await interaction.followup.send(embed=error_embed("Claim Failed", reason), ephemeral=True)
             return

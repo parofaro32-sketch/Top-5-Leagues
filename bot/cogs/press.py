@@ -84,13 +84,57 @@ class PressRespondView(discord.ui.View):
 
     @discord.ui.button(label="Respond", style=discord.ButtonStyle.primary, custom_id="press:respond:0")
     async def respond(self, interaction: discord.Interaction, button: discord.ui.Button):
-        return  # handled by on_interaction
+        await self.cog.open_press_modal(interaction, self.press_id)
 
 
 class PressCog(commands.Cog):
     def __init__(self, bot):
         self.bot = bot
         self.service = PressService(bot.db)
+
+    async def open_press_modal(self, interaction: discord.Interaction, press_id: int) -> None:
+        """Open the press response modal for the assigned manager."""
+        try:
+            row = await self.bot.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (int(press_id),))
+            if not row:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Press conference not found.", ephemeral=True)
+                return
+            pr = dict(row)
+            if pr.get("status") != "open":
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("This press conference is already closed.", ephemeral=True)
+                return
+            target = pr.get("manager_user_id")
+            if target is None:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("This press conference has no assigned manager.", ephemeral=True)
+                return
+            if int(target) != int(interaction.user.id):
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Only the selected team manager can respond to this press conference.", ephemeral=True)
+                return
+            questions = _parse_press_questions(pr.get("question"))
+            if not questions:
+                try:
+                    ctx = json.loads(pr.get("context_json") or "{}")
+                    questions = ctx.get("questions") or ([ctx.get("question")] if ctx.get("question") else [])
+                except Exception:
+                    questions = []
+            while len(questions) < 3:
+                questions.append("What is your message after this match and what must improve next?")
+            if interaction.response.is_done():
+                return
+            await interaction.response.send_modal(PressAnswerModal(self, int(press_id), questions[:3]))
+        except Exception:
+            logger.exception("press modal open failed press_id=%s", press_id)
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Failed to open press conference form. Please try again.", ephemeral=True)
+                else:
+                    await interaction.followup.send("Failed to open press conference form. Please try again.", ephemeral=True)
+            except Exception:
+                pass
 
     @commands.Cog.listener()
     async def on_interaction(self, interaction: discord.Interaction):
@@ -102,87 +146,84 @@ class PressCog(commands.Cog):
                 return
             if interaction.response.is_done():
                 return
-            press_id = int(cid.rsplit(":", 1)[-1])
-            row = await self.bot.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (press_id,))
-            if not row:
-                await interaction.response.send_message("Press conference not found.", ephemeral=True)
+            try:
+                press_id = int(cid.rsplit(":", 1)[-1])
+            except Exception:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Invalid press conference button.", ephemeral=True)
                 return
-            pr = dict(row)
-            if pr.get("status") != "open":
-                await interaction.response.send_message("This press conference is already closed.", ephemeral=True)
-                return
-            target = pr.get("manager_user_id")
-            if target is None:
-                await interaction.response.send_message("This press conference has no assigned manager.", ephemeral=True)
-                return
-            if int(target) != int(interaction.user.id):
-                await interaction.response.send_message("Only the selected team manager can respond to this press conference.", ephemeral=True)
-                return
-            questions = _parse_press_questions(pr.get("question"))
-            if not questions:
-                try:
-                    ctx = json.loads(pr.get("context_json") or "{}")
-                    questions = ctx.get("questions") or ([ctx.get("question")] if ctx.get("question") else [])
-                except Exception:
-                    questions = []
-            while len(questions) < 3:
-                questions.append("What is your message after this match and what must improve next?")
-            await interaction.response.send_modal(PressAnswerModal(self, press_id, questions[:3]))
+            await self.open_press_modal(interaction, press_id)
         except Exception:
             logger.exception("press interaction failed")
-
-    async def handle_press_answer(self, interaction: discord.Interaction, press_id: int, answers: list[str]):
-        await interaction.response.defer(ephemeral=True)
-        row = await self.bot.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (int(press_id),))
-        if not row:
-            await interaction.followup.send(embed=error_embed("Not Found", "Press conference not found."), ephemeral=True)
-            return
-        pr = dict(row)
-        target = pr.get("manager_user_id")
-        if target is None or int(target) != int(interaction.user.id):
-            await interaction.followup.send(embed=error_embed("Not Allowed", "Only the selected team manager can respond to this press conference."), ephemeral=True)
-            return
-        if pr.get("status") != "open":
-            await interaction.followup.send(embed=error_embed("Closed", "This press conference is already closed."), ephemeral=True)
-            return
-        answers = [str(a or "").strip() for a in (answers or [])]
-        if len(answers) < 3 or any(not a for a in answers[:3]):
-            await interaction.followup.send(embed=error_embed("Incomplete Answers", "Please answer all 3 press questions."), ephemeral=True)
-            return
-        questions = _parse_press_questions(pr.get("question"))
-        if len(questions) < 3:
             try:
-                ctx = json.loads(pr.get("context_json") or "{}")
-                questions = ctx.get("questions") or questions
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Failed to open press conference. Please try again.", ephemeral=True)
             except Exception:
                 pass
-        while len(questions) < 3:
-            questions.append("What is your message after this match?")
 
-        payload = {"questions": questions[:3], "answers": answers[:3]}
-        await self.bot.db.execute(
-            "INSERT INTO press_answers(press_id,user_id,answer_text,created_at) VALUES(?,?,?,?)",
-            (int(press_id), interaction.user.id, json.dumps(payload), utc_now_iso()),
-        )
-        await self.bot.db.execute(
-            "UPDATE press_conferences SET status='answered', updated_at=? WHERE id=?",
-            (utc_now_iso(), int(press_id)),
-        )
-
-        team = pr.get("team_name") or "Manager"
-        lines = [f"**{team} manager (<@{interaction.user.id}>):**\n"]
-        for i, (q, a) in enumerate(zip(questions[:3], answers[:3]), start=1):
-            lines.append(f"**Q{i}.** {q}\n**A{i}.** {a}\n")
-        embed = success_embed("Post-Match Press Conference", "\n".join(lines)[:3900])
+    async def handle_press_answer(self, interaction: discord.Interaction, press_id: int, answers: list[str]):
         try:
-            if interaction.message:
-                await interaction.message.edit(embed=embed, view=None)
-        except Exception:
-            logger.exception("Failed to edit press message")
-        try:
-            await interaction.followup.send("Press response submitted.", ephemeral=True)
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=True)
         except Exception:
             pass
+        try:
+            row = await self.bot.db.fetchone("SELECT * FROM press_conferences WHERE id=?", (int(press_id),))
+            if not row:
+                await interaction.followup.send(embed=error_embed("Not Found", "Press conference not found."), ephemeral=True)
+                return
+            pr = dict(row)
+            target = pr.get("manager_user_id")
+            if target is None or int(target) != int(interaction.user.id):
+                await interaction.followup.send(embed=error_embed("Not Allowed", "Only the selected team manager can respond to this press conference."), ephemeral=True)
+                return
+            if pr.get("status") != "open":
+                await interaction.followup.send(embed=error_embed("Closed", "This press conference is already closed."), ephemeral=True)
+                return
+            answers = [str(a or "").strip() for a in (answers or [])]
+            if len(answers) < 3 or any(not a for a in answers[:3]):
+                await interaction.followup.send(embed=error_embed("Incomplete Answers", "Please answer all 3 press questions."), ephemeral=True)
+                return
+            questions = _parse_press_questions(pr.get("question"))
+            if len(questions) < 3:
+                try:
+                    ctx = json.loads(pr.get("context_json") or "{}")
+                    questions = ctx.get("questions") or questions
+                except Exception:
+                    pass
+            while len(questions) < 3:
+                questions.append("What is your message after this match?")
+
+            payload = {"questions": questions[:3], "answers": answers[:3]}
+            await self.bot.db.execute(
+                "INSERT INTO press_answers(press_id,user_id,answer_text,created_at) VALUES(?,?,?,?)",
+                (int(press_id), interaction.user.id, json.dumps(payload), utc_now_iso()),
+            )
+            await self.bot.db.execute(
+                "UPDATE press_conferences SET status='answered', updated_at=? WHERE id=?",
+                (utc_now_iso(), int(press_id)),
+            )
+
+            team = pr.get("team_name") or "Manager"
+            lines = [f"**{team} manager (<@{interaction.user.id}>):**\n"]
+            for i, (q, a) in enumerate(zip(questions[:3], answers[:3]), start=1):
+                lines.append(f"**Q{i}.** {q}\n**A{i}.** {a}\n")
+            embed = success_embed("Post-Match Press Conference", "\n".join(lines)[:3900])
+            try:
+                if interaction.message:
+                    await interaction.message.edit(embed=embed, view=None)
+            except Exception:
+                logger.exception("Failed to edit press message")
+            try:
+                await interaction.followup.send("Press response submitted.", ephemeral=True)
+            except Exception:
+                pass
+        except Exception:
+            logger.exception("press answer submit failed press_id=%s", press_id)
+            try:
+                await interaction.followup.send(embed=error_embed("Press Failed", "Failed to submit press response. Please try again."), ephemeral=True)
+            except Exception:
+                pass
 
     async def send_post_match_press(
         self,

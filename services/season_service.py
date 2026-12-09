@@ -301,33 +301,67 @@ class SeasonService:
             logger.exception("Failed to reconcile confirmed transfers for season %s", season_id)
 
     async def get_active_season(self, guild_id: int | None, league_key: str | None = None) -> dict[str, Any] | None:
+        async def _pick(rows_list):
+            rows = [dict(r) for r in rows_list]
+            if not rows:
+                return None
+            if len(rows) == 1:
+                return rows[0]
+            # Prefer the season with real progress (played fixtures / started matchday / finalized rows).
+            scored = []
+            for r in rows:
+                sid = str(r.get("id") or "")
+                played = 0
+                try:
+                    rowp = await self.db.fetchone("SELECT COUNT(*) AS c FROM fixtures WHERE season_id=? AND status='played'", (sid,))
+                    played = int((dict(rowp) if rowp else {}).get("c") or 0)
+                except Exception:
+                    played = 0
+                try:
+                    cur_md = int(r.get("current_matchday") or 1)
+                except Exception:
+                    cur_md = 1
+                try:
+                    created = str(r.get("created_at") or "")
+                except Exception:
+                    created = ""
+                # active duplicates with no progress should lose to one that has progress
+                scored.append((1 if played > 0 else 0, played, cur_md, created, r))
+            scored.sort(key=lambda x: (x[0], x[1], x[2], x[3]), reverse=True)
+            return scored[0][4]
+
+        candidates = []
         if league_key:
-            row = await self.db.fetchone(
-                "SELECT * FROM seasons WHERE guild_id IS ? AND league_key=? AND status='active' ORDER BY created_at DESC LIMIT 1",
+            rows = await self.db.fetchall(
+                "SELECT * FROM seasons WHERE guild_id IS ? AND league_key=? AND status='active' ORDER BY created_at DESC LIMIT 10",
                 (guild_id, league_key),
             )
+            candidates = list(rows)
         else:
-            row = await self.db.fetchone(
-                "SELECT * FROM seasons WHERE guild_id IS ? AND status='active' ORDER BY created_at DESC LIMIT 1",
+            rows = await self.db.fetchall(
+                "SELECT * FROM seasons WHERE guild_id IS ? AND status='active' ORDER BY created_at DESC LIMIT 10",
                 (guild_id,),
             )
-        if row is None and guild_id is not None:
+            candidates = list(rows)
+        if not candidates and guild_id is not None:
             # fallback: any guild season
             if league_key:
-                row = await self.db.fetchone(
-                    "SELECT * FROM seasons WHERE league_key=? AND status='active' ORDER BY created_at DESC LIMIT 1",
+                rows = await self.db.fetchall(
+                    "SELECT * FROM seasons WHERE league_key=? AND status='active' ORDER BY created_at DESC LIMIT 10",
                     (league_key,),
                 )
             else:
-                row = await self.db.fetchone(
-                    "SELECT * FROM seasons WHERE status='active' ORDER BY created_at DESC LIMIT 1",
+                rows = await self.db.fetchall(
+                    "SELECT * FROM seasons WHERE status='active' ORDER BY created_at DESC LIMIT 10",
                 )
+            candidates = list(rows)
+        row = await _pick(candidates)
         if row:
             try:
-                await self.ensure_season_budgets(str(dict(row).get("id")))
+                await self.ensure_season_budgets(str(row.get("id")))
             except Exception:
                 pass
-        return dict(row) if row else None
+        return row
 
     async def list_seasons(self, guild_id: int | None = None, status: str | None = None) -> list[dict[str, Any]]:
         q = "SELECT * FROM seasons WHERE 1=1"
@@ -1023,6 +1057,52 @@ class SeasonService:
         )
         return dict(rows[0]) if rows else None
 
+    async def _fallback_top_scorers_from_history(self, season_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        rows = await self.db.fetchall(
+            """SELECT
+                   pmh.player_api_id,
+                   pmh.team_api_id,
+                   COALESCE(NULLIF(TRIM(pcs.name), ''), 'Unknown') AS player_name,
+                   COALESCE(st.team_name, '') AS team_name,
+                   SUM(COALESCE(pmh.goals, 0)) AS goals,
+                   SUM(COALESCE(pmh.assists, 0)) AS assists,
+                   AVG(COALESCE(pmh.rating, 0)) AS avg_rating,
+                   SUM(COALESCE(pmh.minutes_played, 0)) AS minutes_played
+               FROM player_match_history pmh
+               JOIN fixtures f ON f.match_id = pmh.match_id AND f.season_id = ?
+               LEFT JOIN player_career_stats pcs ON pcs.player_api_id = pmh.player_api_id
+               LEFT JOIN season_teams st ON st.season_id = f.season_id AND st.team_api_id = pmh.team_api_id
+               WHERE f.status = 'played' AND COALESCE(pmh.goals, 0) > 0
+               GROUP BY pmh.player_api_id, pmh.team_api_id
+               ORDER BY goals DESC, assists DESC, avg_rating DESC, minutes_played ASC
+               LIMIT ?""",
+            (str(season_id), int(limit)),
+        )
+        return [dict(r) for r in rows]
+
+    async def _fallback_top_assisters_from_history(self, season_id: str, limit: int = 20) -> list[dict[str, Any]]:
+        rows = await self.db.fetchall(
+            """SELECT
+                   pmh.player_api_id,
+                   pmh.team_api_id,
+                   COALESCE(NULLIF(TRIM(pcs.name), ''), 'Unknown') AS player_name,
+                   COALESCE(st.team_name, '') AS team_name,
+                   SUM(COALESCE(pmh.goals, 0)) AS goals,
+                   SUM(COALESCE(pmh.assists, 0)) AS assists,
+                   AVG(COALESCE(pmh.rating, 0)) AS avg_rating,
+                   SUM(COALESCE(pmh.minutes_played, 0)) AS minutes_played
+               FROM player_match_history pmh
+               JOIN fixtures f ON f.match_id = pmh.match_id AND f.season_id = ?
+               LEFT JOIN player_career_stats pcs ON pcs.player_api_id = pmh.player_api_id
+               LEFT JOIN season_teams st ON st.season_id = f.season_id AND st.team_api_id = pmh.team_api_id
+               WHERE f.status = 'played' AND COALESCE(pmh.assists, 0) > 0
+               GROUP BY pmh.player_api_id, pmh.team_api_id
+               ORDER BY assists DESC, goals DESC, avg_rating DESC, minutes_played ASC
+               LIMIT ?""",
+            (str(season_id), int(limit)),
+        )
+        return [dict(r) for r in rows]
+
     async def get_top_scorers(self, season_id: str, limit: int = 20) -> list[dict[str, Any]]:
         rows = await self.db.fetchall(
             """SELECT sps.*, st.team_name as team_name
@@ -1033,7 +1113,14 @@ class SeasonService:
                LIMIT ?""",
             (season_id, int(limit)),
         )
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        if out:
+            return out
+        try:
+            return await self._fallback_top_scorers_from_history(season_id, limit)
+        except Exception:
+            logger.exception("Fallback top scorers query failed season_id=%s", season_id)
+            return out
 
     async def get_top_assisters(self, season_id: str, limit: int = 20) -> list[dict[str, Any]]:
         rows = await self.db.fetchall(
@@ -1045,7 +1132,14 @@ class SeasonService:
                LIMIT ?""",
             (season_id, int(limit)),
         )
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        if out:
+            return out
+        try:
+            return await self._fallback_top_assisters_from_history(season_id, limit)
+        except Exception:
+            logger.exception("Fallback top assisters query failed season_id=%s", season_id)
+            return out
 
     async def rebuild_standings(self, season_id: str) -> list[dict[str, Any]]:
         season = await self.get_season(season_id)
@@ -1367,7 +1461,32 @@ class SeasonService:
 
         out = await _collect("active")
         if not out:
-            out = await _collect(None)
+            # Fallback to non-archived seasons only (completed is okay). Archived seasons should not confuse claims.
+            seasons = await self.list_seasons(guild_id=guild_id, status=None)
+            if league_key:
+                seasons = [s for s in seasons if str(s.get("league_key")) == str(league_key)]
+            if not seasons and guild_id is not None:
+                seasons = await self.list_seasons(guild_id=None, status=None)
+                if league_key:
+                    seasons = [s for s in seasons if str(s.get("league_key")) == str(league_key)]
+            seasons = [s for s in seasons if str(s.get("status")) != "archived"]
+            seasons.sort(key=lambda s: 0 if str(s.get("status")) == "active" else 1)
+            found = []
+            for srow in seasons:
+                sid = str(srow.get("id"))
+                teams = await self.list_season_teams(sid)
+                for t in teams:
+                    name = str(t.get("team_name") or "").lower()
+                    short = str(t.get("short_name") or "").lower()
+                    if q == name or q == short or q in name or name.startswith(q):
+                        rec = dict(t)
+                        rec["season_name"] = srow.get("name")
+                        rec["season_league_key"] = srow.get("league_key")
+                        rec["season_guild_id"] = srow.get("guild_id")
+                        rec["season_status"] = srow.get("status")
+                        rec["_match_score"] = 3 if (q == name or q == short) else (2 if name.startswith(q) else 1)
+                        found.append(rec)
+            out = found
         out.sort(key=lambda r: (-int(r.get("_match_score", 0)), 0 if str(r.get("season_status")) == "active" else 1, str(r.get("team_name") or "")))
         seen = set()
         deduped = []
@@ -1377,6 +1496,57 @@ class SeasonService:
                 continue
             seen.add(k)
             deduped.append(r)
+
+        # Collapse duplicate same-team entries from duplicate active seasons (same league+team, multiple season rows).
+        # Prefer the season with more progress, then active, then newest created_at.
+        if len(deduped) > 1:
+            best_by_team = {}
+            for r in deduped:
+                team_key = (str(r.get("season_league_key") or ""), int(r.get("team_api_id") or 0))
+                prev = best_by_team.get(team_key)
+                if prev is None:
+                    best_by_team[team_key] = r
+                    continue
+                # decide which season record is better
+                def _rank(x):
+                    sid = str(x.get("season_id") or "")
+                    status_rank = 0 if str(x.get("season_status")) == "active" else 1
+                    # we don't have played count here; use match_score then status then created_at-like season_id stability
+                    return (-int(x.get("_match_score", 0)), status_rank, str(x.get("season_name") or ""), sid)
+                # Prefer the one already kept if it's active and scores same; otherwise compare
+                prev_active = str(prev.get("season_status")) == "active"
+                cur_active = str(r.get("season_status")) == "active"
+                if cur_active and not prev_active:
+                    best_by_team[team_key] = r
+                elif cur_active == prev_active:
+                    # keep the one with higher match score; if tie keep prev (stable)
+                    if int(r.get("_match_score", 0)) > int(prev.get("_match_score", 0)):
+                        best_by_team[team_key] = r
+            # If collapsing would reduce duplicates, only do so when the same team name appears multiple times
+            collapsed = list(best_by_team.values())
+            # Preserve original order preference
+            if len(collapsed) < len(deduped):
+                # only collapse when it actually removes season-duplicate noise for same team
+                by_tid = {}
+                for r in deduped:
+                    by_tid.setdefault((str(r.get("season_league_key") or ""), int(r.get("team_api_id") or 0)), []).append(r)
+                new_out = []
+                seen_team = set()
+                for r in deduped:
+                    tk = (str(r.get("season_league_key") or ""), int(r.get("team_api_id") or 0))
+                    if tk in seen_team:
+                        continue
+                    seen_team.add(tk)
+                    # pick best among duplicates
+                    options = by_tid.get(tk, [r])
+                    pick = options[0]
+                    for o in options[1:]:
+                        if str(o.get("season_status")) == "active" and str(pick.get("season_status")) != "active":
+                            pick = o
+                        elif str(o.get("season_status")) == str(pick.get("season_status")) and int(o.get("_match_score", 0)) > int(pick.get("_match_score", 0)):
+                            pick = o
+                    new_out.append(pick)
+                deduped = new_out
         return deduped
 
     async def _resolve_team_for_claim(self, *, guild_id: int | None, team_query: str, league_key: str | None = None) -> dict[str, Any] | None:
