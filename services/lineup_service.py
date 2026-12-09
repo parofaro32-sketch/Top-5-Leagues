@@ -735,6 +735,135 @@ def _parse_json_lineup(text: str) -> dict[str, Any] | None:
     return None
 
 
+
+TACTICS_HEADER_RE = re.compile(r"(?im)^\s*(tactics?|tactical\s+instructions?|instructions?|game\s*plan|gameplan|play\s*style|approach|setup)\s*[:\-]\s*")
+LINEUP_HEADER_RE = re.compile(r"(?im)^\s*(line\s*up|lineup|starting\s*xi|starters?|formation|team)\s*[:\-]\s*")
+
+TACTICS_KEYWORDS = {
+    "press","pressing","high press","low block","mid block","counter","counterattack","counter-attack",
+    "possession","direct","long ball","build up","build-up","play out","tempo","width","narrow","wide",
+    "compact","compactness","overlap","underlap","offside trap","man mark","zonal","marking","cross",
+    "crossing","transition","transitions","sit deep","park the bus","gegenpress","high line","deep line",
+    "balanced","attacking","defensive","cautious","aggressive","wing","wings","through balls","cutbacks",
+    "target man","false 9","inverted","fullback","full-back","fullbacks","midfield","defence","defense",
+    "shape","mentality","hold","slow","fast","patient","intense","intensity","creative","fluid",
+    "direct balls","second balls","work rate","trigger","triggers","compact block"
+}
+
+
+def _score_tactics_line(line: str) -> int:
+    l = " " + re.sub(r"[^a-z0-9\s\-]+", " ", str(line or "").lower()) + " "
+    l = re.sub(r"\s+", " ", l)
+    score = 0
+    for kw in TACTICS_KEYWORDS:
+        if kw in l:
+            score += 1
+    # sentences/long instruction-like lines get a small bonus
+    if len(line.split()) >= 6:
+        score += 1
+    # lines that look like numbered player lists are less tactical
+    if re.search(r"\b\d+\s*[\.\-\)]\s*[A-Za-z]", line):
+        score -= 2
+    # comma-separated short tokens often player names
+    if line.count(",") >= 3 and len(line.split()) <= 20:
+        score -= 1
+    return score
+
+
+def split_combined_setup_message(text: str) -> dict[str, str]:
+    """Split a single user message into lineup + tactics parts.
+    Supports one-message submissions that contain both lineup and tactics.
+    """
+    raw = str(text or "").replace("\r", "\n").strip()
+    if not raw:
+        return {"formation": "", "starters_raw": "", "bench_raw": "", "tactics_text": ""}
+
+    # JSON pass-through
+    if _looks_like_json(raw):
+        return {"formation": "", "starters_raw": raw, "bench_raw": "", "tactics_text": ""}
+
+    formation = _extract_formation(raw) or ""
+
+    # 1) Explicit tactics header split
+    tactics_text = ""
+    lineup_part = raw
+    m = re.search(r"(?im)^\s*(tactics?|tactical\s+instructions?|instructions?|game\s*plan|gameplan|play\s*style|approach)\s*[:\-]\s*", raw)
+    if m:
+        before = raw[:m.start()].strip()
+        after = raw[m.end():].strip()
+        if before:
+            lineup_part = before
+            tactics_text = after
+        else:
+            lineup_part = ""
+            tactics_text = after
+    else:
+        # Inline "Tactics:" / "Instructions:"
+        m2 = re.search(r"(?i)\b(tactics?|tactical\s+instructions?|instructions?|game\s*plan|gameplan|play\s*style|approach)\s*[:\-]\s*", raw)
+        if m2:
+            before = raw[:m2.start()].strip()
+            after = raw[m2.end():].strip()
+            if after and (_score_tactics_line(after) >= 1 or len(after.split()) >= 3):
+                lineup_part = before
+                tactics_text = after
+
+    # 2) If no explicit tactics section, try to separate tactical lines from lineup lines
+    if not tactics_text:
+        lines = [ln.rstrip() for ln in lineup_part.split("\n")]
+        lineup_lines: list[str] = []
+        tac_lines: list[str] = []
+        for ln in lines:
+            s = ln.strip()
+            if not s:
+                if lineup_lines and not tac_lines:
+                    lineup_lines.append("")
+                elif tac_lines:
+                    tac_lines.append("")
+                continue
+            # obvious lineup labels stay in lineup
+            if re.match(r"(?i)^(bench|subs|substitutes|reserves|starting\s*xi|starters?|line\s*up|lineup|formation|gk|def|mid|fwd|attack|lw|rw|st|cf|cam|cdm|cm|lb|rb|cb)\s*[:\-]", s):
+                lineup_lines.append(s)
+                continue
+            # formation-only line
+            if re.fullmatch(r"[3-5]-[1-5]-[1-5](?:-[1-2])?", s):
+                lineup_lines.append(s)
+                continue
+            tac_score = _score_tactics_line(s)
+            looks_like_players = bool(re.search(r"[A-Za-zÀ-ÿ'`.\-]{2,}", s)) and (
+                s.count(",") >= 2 or bool(re.search(r"\b\d+\s*[\.\-\)]", s)) or len(s.split()) <= 6
+            )
+            looks_like_tactic = tac_score >= 2 or (tac_score >= 1 and len(s.split()) >= 5)
+            if looks_like_tactic and not (looks_like_players and tac_score < 2):
+                tac_lines.append(s)
+            else:
+                lineup_lines.append(s)
+        if tac_lines and lineup_lines:
+            lineup_part = "\n".join(lineup_lines).strip()
+            tactics_text = "\n".join(tac_lines).strip()
+        else:
+            lineup_part = raw
+            tactics_text = ""
+
+    # 3) Remove lineup labels from lineup part (keep formation text for parser)
+    lineup_clean = re.sub(r"(?im)^\s*(line\s*up|lineup|starting\s*xi|starters?|team)\s*[:\-]\s*", "", lineup_part).strip()
+    starters_raw, bench_raw = _split_starters_bench(lineup_clean)
+    if not bench_raw.strip():
+        starters_raw2, bench_raw2 = _split_starters_bench(lineup_part)
+        if bench_raw2.strip():
+            starters_raw, bench_raw = starters_raw2, bench_raw2
+
+    # If no explicit tactics were found, use the whole raw text as tactics fallback
+    # (the tactics parser is lenient and this ensures manager instructions aren't lost)
+    if not tactics_text:
+        tactics_text = raw
+
+    return {
+        "formation": formation,
+        "starters_raw": starters_raw.strip(),
+        "bench_raw": bench_raw.strip(),
+        "tactics_text": tactics_text.strip(),
+    }
+
 def parse_lineup_submission(formation: str, starters_raw: str, bench_raw: str, squad: list[dict[str, Any]], team_api_id: int, team_name: str):
     formation = (formation or "").strip()
     starters_raw = str(starters_raw or "")
