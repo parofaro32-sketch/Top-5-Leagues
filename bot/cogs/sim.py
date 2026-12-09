@@ -1441,12 +1441,27 @@ class SimCog(commands.Cog):
             team = session.state.team(side)
             squad = await self.bot.football_data.get_squad(team.team.api_id)
 
+            # --- parse single-message or legacy multi-field payload ---
+            raw_setup = str(payload.get("setup_text") or "").strip()
+            if raw_setup:
+                from services.lineup_service import split_combined_setup_message
+                parts = split_combined_setup_message(raw_setup)
+                formation = str(parts.get("formation") or "")
+                starters_raw = str(parts.get("starters_raw") or "")
+                bench_raw = str(parts.get("bench_raw") or "")
+                raw_tactics = str(parts.get("tactics_text") or raw_setup).strip()
+            else:
+                formation = str(payload.get("formation", "") or "")
+                starters_raw = str(payload.get("starters_raw", "") or "")
+                bench_raw = str(payload.get("bench_raw", "") or "")
+                raw_tactics = str(payload.get("tactics_text") or "").strip()
+
             # --- lineup ---
             try:
                 lu = parse_lineup_submission(
-                    str(payload.get("formation", "") or ""),
-                    str(payload.get("starters_raw", "") or ""),
-                    str(payload.get("bench_raw", "") or ""),
+                    formation,
+                    starters_raw,
+                    bench_raw,
                     squad,
                     team.team.api_id,
                     team.team.name,
@@ -1476,9 +1491,10 @@ class SimCog(commands.Cog):
                 return
 
             # --- tactics ---
-            raw_tactics = str(payload.get("tactics_text") or "").strip()
             if not raw_tactics:
-                await interaction.followup.send("Tactics are required. Please include your tactical instructions in the tactics field.", ephemeral=True)
+                raw_tactics = raw_setup  # fallback: use whole message
+            if not raw_tactics:
+                await interaction.followup.send("Tactics are required. Please include your tactical instructions in your message.", ephemeral=True)
                 return
 
             updates: dict[str, Any] = {}
