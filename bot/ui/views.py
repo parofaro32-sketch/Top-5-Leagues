@@ -57,6 +57,7 @@ class BreakControlView(discord.ui.View):
             self.submit_tactics.custom_id = f"br:{match_id}:submit"
             self.submit_subs.custom_id = f"br:{match_id}:subs"
             self.ai_ready.custom_id = f"br:{match_id}:ai"
+            self.touchline.custom_id = f"br:{match_id}:touchline"
         except Exception:
             pass
 
@@ -224,6 +225,23 @@ class BreakControlView(discord.ui.View):
                     await interaction.response.send_message("Failed to open subs form. Please try again.", ephemeral=True)
                 else:
                     await interaction.followup.send("Failed to open subs form. Please try again.", ephemeral=True)
+            except Exception:
+                pass
+
+    @discord.ui.button(label="Touchline Interactions", style=discord.ButtonStyle.secondary)
+    async def touchline(self, interaction: discord.Interaction, button: discord.ui.Button):
+        cid = (interaction.data or {}).get("custom_id", "")
+        if isinstance(cid, str) and cid.startswith("br:"):
+            return  # handled by SimCog.on_interaction persistent dispatcher
+        try:
+            from bot.ui.touchline_views import open_touchline_panel
+            await open_touchline_panel(interaction, self.session)
+        except Exception:
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message("Touchline panel unavailable. Please try again.", ephemeral=True)
+                else:
+                    await interaction.followup.send("Touchline panel unavailable. Please try again.", ephemeral=True)
             except Exception:
                 pass
 

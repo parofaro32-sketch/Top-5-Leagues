@@ -192,6 +192,153 @@ class YouthAcademyService:
             "personality": rng.choice(["Ambitious", "Professional", "Calm", "Driven", "Resilient", "Confident"]),
         }
 
+    def _generate_fair_prospect(self, rng: random.Random, *, academy_level: int = 1) -> dict[str, Any]:
+        """Generate a fair, no-bias random youth prospect (for scouting/camp seeding)."""
+        age = rng.randint(15, 18)
+        pos = rng.choice(POS_POOLS)
+        alt = []
+        pool = [p for p in ALT_MAP.get(pos, []) if p != pos]
+        if pool and rng.random() < 0.55:
+            alt = [rng.choice(pool)]
+            if rng.random() < 0.15 and len(pool) > 1:
+                extra = rng.choice([x for x in pool if x not in alt])
+                alt.append(extra)
+
+        # Fair/no-bias ranges: OVR and POT are random within bounded ranges.
+        base_ovr = rng.uniform(52.0, 68.0)
+        # small academy level effect only (not team bias) - keep mild
+        base_ovr += max(0, int(academy_level) - 1) * 0.3
+        base_ovr = float(_clamp(base_ovr, 52.0, 70.0))
+        potential = rng.uniform(max(base_ovr + 4.0, 65.0), 88.0)
+        potential = float(_clamp(potential, 65.0, 90.0))
+
+        height = rng.randint(165, 198)
+        if pos == "GK":
+            height = rng.randint(182, 200)
+        foot = rng.choice(["right", "right", "right", "left", "both"])
+        dev_rate = rng.uniform(0.85, 1.25)
+
+        def a(v: float) -> int:
+            return int(_clamp(v + rng.uniform(-4, 4), 35, 92))
+
+        attrs = {
+            "passing": a(base_ovr),
+            "shooting": a(base_ovr),
+            "finishing": a(base_ovr - (5 if pos in {"DEF", "GK"} else 0)),
+            "dribbling": a(base_ovr),
+            "pace": a(base_ovr),
+            "acceleration": a(base_ovr),
+            "strength": a(base_ovr),
+            "stamina": a(base_ovr + 4),
+            "positioning": a(base_ovr),
+            "tackling": a(base_ovr - (4 if pos == "FWD" else 0)),
+            "interceptions": a(base_ovr - (4 if pos == "FWD" else 0)),
+            "defensive_awareness": a(base_ovr - (6 if pos == "FWD" else 0)),
+            "creativity": a(base_ovr),
+            "crossing": a(base_ovr),
+            "heading": a(base_ovr),
+            "goalkeeping": a(55 if pos == "GK" else 10),
+            "decision_making": a(base_ovr),
+            "composure": a(base_ovr - 1),
+        }
+
+        return {
+            "name": self._generate_name(rng),
+            "age": age,
+            "dob": f"{2026 - age}-{rng.randint(1,12):02d}-{rng.randint(1,28):02d}",
+            "nationality": rng.choice(NATIONALITIES),
+            "position": pos,
+            "alt_positions": alt,
+            "overall": round(base_ovr, 1),
+            "potential": round(potential, 1),
+            "height_cm": height,
+            "weight_kg": rng.randint(62, 86),
+            "preferred_foot": foot,
+            "attributes": attrs,
+            "development_rate": round(dev_rate, 3),
+            "personality": rng.choice(["Ambitious", "Professional", "Calm", "Driven", "Resilient", "Confident"]),
+        }
+
+    async def seed_team_prospects(self, *, season_id: str, team_api_id: int, count: int = 5, source: str = "youth_camp_seed") -> dict[str, Any]:
+        """Create N fair random prospects for a team (no bias). Skips duplicates by generated identity."""
+        season_id = str(season_id)
+        team_api_id = int(team_api_id)
+        count = max(1, min(int(count), 25))
+        created: list[dict[str, Any]] = []
+        existing_rows = await self.db.fetchall(
+            "SELECT name, player_api_id FROM youth_players WHERE season_id=? AND team_api_id=?",
+            (season_id, team_api_id),
+        )
+        existing_names = {str((dict(r) if r else {}).get("name") or "").strip().lower() for r in (existing_rows or [])}
+        existing_ids = {int((dict(r) if r else {}).get("player_api_id") or 0) for r in (existing_rows or [])}
+
+        for i in range(count):
+            # unique RNG per prospect
+            rng = random.Random(f"{season_id}:{team_api_id}:{source}:{uuid.uuid4().hex}:{i}")
+            gen = None
+            # ensure unique name within team batch
+            for _ in range(20):
+                cand = self._generate_fair_prospect(rng, academy_level=1)
+                nm = str(cand.get("name") or "").strip().lower()
+                if nm and nm not in existing_names:
+                    gen = cand
+                    existing_names.add(nm)
+                    break
+            if gen is None:
+                continue
+
+            player_api_id = await self._unique_player_api_id()
+            while player_api_id in existing_ids:
+                player_api_id = await self._unique_player_api_id()
+            existing_ids.add(player_api_id)
+
+            now = utc_now_iso()
+            pot = float(gen["potential"])
+            reveal_low = max(60.0, round(pot - rng.uniform(4, 8), 1))
+            reveal_high = min(94.0, round(pot + rng.uniform(4, 8), 1))
+            await self.db.execute(
+                """INSERT INTO youth_players(
+                    player_api_id,season_id,team_api_id,name,age,dob,nationality,position,alt_positions,overall,potential,
+                    revealed_potential_low,revealed_potential_high,scouting_stage,height_cm,weight_kg,preferred_foot,
+                    attributes_json,training_focus,development_progress,development_rate,personality,status,matches_played,goals,assists,created_at,updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    int(player_api_id), season_id, team_api_id, gen["name"], int(gen["age"]), gen["dob"], gen["nationality"], gen["position"],
+                    json.dumps(gen["alt_positions"]), float(gen["overall"]), float(gen["potential"]),
+                    reveal_low, reveal_high, "initial",
+                    int(gen["height_cm"]), int(gen["weight_kg"]), gen["preferred_foot"],
+                    json.dumps(gen["attributes"]), "balanced", 0.0, float(gen["development_rate"]), gen["personality"], "academy",
+                    0, 0, 0, now, now,
+                ),
+            )
+            created.append({"player_api_id": player_api_id, "name": gen["name"], "age": gen["age"], "position": gen["position"], "overall": gen["overall"], "potential_low": reveal_low, "potential_high": reveal_high})
+        return {"ok": True, "created": created, "count": len(created), "team_api_id": team_api_id}
+
+    async def seed_all_teams_prospects(self, *, season_id: str, count_per_team: int = 5) -> dict[str, Any]:
+        """Seed fair random prospects for every team in the season (and ensure academy rows)."""
+        season_id = str(season_id)
+        count_per_team = max(1, min(int(count_per_team), 10))
+        team_rows = await self.db.fetchall("SELECT team_api_id, team_name FROM season_teams WHERE season_id=? ORDER BY team_name ASC", (season_id,))
+        if not team_rows:
+            # fallback to teams table
+            team_rows = await self.db.fetchall("SELECT api_id AS team_api_id, name AS team_name FROM teams ORDER BY name ASC")
+        total = 0
+        per_team: list[dict[str, Any]] = []
+        for tr in team_rows:
+            td = dict(tr)
+            tid = int(td.get("team_api_id") or 0)
+            if not tid:
+                continue
+            try:
+                await self.ensure_academy(season_id, tid)
+            except Exception:
+                pass
+            res = await self.seed_team_prospects(season_id=season_id, team_api_id=tid, count=count_per_team)
+            n = int(res.get("count") or 0)
+            total += n
+            per_team.append({"team_api_id": tid, "team_name": td.get("team_name"), "count": n})
+        return {"ok": True, "teams": len(per_team), "total_created": total, "per_team": per_team}
+
     async def scout_player(self, *, season_id: str, team_api_id: int, user_id: int | None, region: str = "local") -> dict[str, Any]:
         season_id = str(season_id)
         team_api_id = int(team_api_id)

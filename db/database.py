@@ -518,6 +518,39 @@ CREATE TABLE IF NOT EXISTS press_conferences (
 );
 CREATE INDEX IF NOT EXISTS idx_press_match ON press_conferences(match_id, status);
 
+CREATE TABLE IF NOT EXISTS touchline_interactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    match_id TEXT NOT NULL,
+    season_id TEXT,
+    guild_id INTEGER,
+    channel_id INTEGER,
+    manager_user_id INTEGER,
+    team_api_id INTEGER,
+    team_name TEXT,
+    side TEXT,
+    category TEXT NOT NULL,
+    action_key TEXT NOT NULL,
+    action_label TEXT NOT NULL,
+    target_type TEXT,
+    target_player_api_id INTEGER,
+    target_player_name TEXT,
+    target_team_api_id INTEGER,
+    target_team_name TEXT,
+    incident_ref TEXT,
+    intensity TEXT,
+    minute INTEGER,
+    score_home INTEGER,
+    score_away INTEGER,
+    commentary TEXT,
+    effects_json TEXT,
+    status TEXT NOT NULL DEFAULT 'pending', -- pending|completed|failed|blocked
+    error TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_touchline_match ON touchline_interactions(match_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_touchline_match_mgr ON touchline_interactions(match_id, manager_user_id, created_at);
+
 CREATE TABLE IF NOT EXISTS press_answers (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     press_id INTEGER NOT NULL,

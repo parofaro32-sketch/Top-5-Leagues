@@ -232,7 +232,10 @@ class YouthGroup(app_commands.Group):
             assert team and season
             svc = YouthAcademyService(self.cog.bot.db)
 
-            await self._run_with_timeout(svc.tick_development(season_id=str(season["id"]), team_api_id=int(team["team_api_id"])), timeout=6.0, label="tick_development")
+            try:
+                await self._run_with_timeout(svc.tick_development(season_id=str(season["id"]), team_api_id=int(team["team_api_id"])), timeout=6.0, label="tick_development")
+            except Exception:
+                logger.warning("academy tick_development failed (non-fatal) team=%s", team.get("team_api_id"))
 
             res = await self._run_with_timeout(
                 svc.scout_player(
@@ -541,6 +544,49 @@ class YouthGroup(app_commands.Group):
             logger.exception("academy upgrade failed")
             await self._safe_followup(interaction, embed=error_embed("Error", "Could not upgrade academy. Please try again."))
 
+
+
+    @app_commands.command(name="seedprospects", description="Admin: generate 5 fair random youth prospects for every team in the active season")
+    @app_commands.describe(count_per_team="Prospects per team (default 5, max 10)")
+    async def seedprospects(self, interaction: discord.Interaction, count_per_team: app_commands.Range[int, 1, 10] = 5):
+        await self._safe_defer(interaction)
+        try:
+            perms = interaction.user.guild_permissions if interaction.guild else None
+            is_admin = bool(perms and (perms.administrator or perms.manage_guild))
+            if not is_admin:
+                await self._safe_followup(interaction, embed=error_embed("Admin Only", "This command is for admins only."))
+                return
+            ss = self.cog.bot.season_service
+            season = await ss.get_active_season(interaction.guild_id, league_key=None)
+            if not season:
+                # fallback: any active season
+                rows = await ss.db.fetchall("SELECT * FROM seasons WHERE status='active' ORDER BY created_at DESC LIMIT 1")
+                season = dict(rows[0]) if rows else None
+            if not season:
+                await self._safe_followup(interaction, embed=error_embed("No Active Season", "No active season found."))
+                return
+            svc = YouthAcademyService(self.cog.bot.db)
+            res = await self._run_with_timeout(
+                svc.seed_all_teams_prospects(season_id=str(season["id"]), count_per_team=int(count_per_team)),
+                timeout=30.0,
+                label="seed_all_teams_prospects",
+            )
+            if isinstance(res, dict) and res.get("__timeout__"):
+                await self._safe_followup(interaction, embed=error_embed("Taking Too Long", "Seeding took too long. Some prospects may have been created; run again if needed (it adds more prospects)."))
+                return
+            if not isinstance(res, dict) or not res.get("ok"):
+                await self._safe_followup(interaction, embed=error_embed("Seed Failed", "Could not seed youth prospects."))
+                return
+            await self._safe_followup(interaction, embed=success_embed(
+                "Youth Prospects Seeded",
+                f"Season: **{season.get('name') or season.get('id')}**\n"
+                f"Teams seeded: **{int(res.get('teams') or 0)}**\n"
+                f"Prospects created: **{int(res.get('total_created') or 0)}** ({int(count_per_team)} per team)\n\n"
+                "Each prospect was generated with random name/OVR/POT (no team bias). Players are unique per team."
+            ))
+        except Exception:
+            logger.exception("academy seedprospects failed")
+            await self._safe_followup(interaction, embed=error_embed("Seed Failed", "Failed to seed prospects. Check logs."))
 
 class YouthAcademyCog(commands.Cog):
     def __init__(self, bot):

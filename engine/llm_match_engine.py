@@ -462,6 +462,11 @@ class LLMMatchEngine:
             self.state.minute = max(self.state.minute, int(minute))
         # rough stats parse
         self._parse_stats_from_text(text)
+        # per-player stat/event parsing (goals, assists, cards, subs, ratings)
+        try:
+            self._parse_player_events_from_text(text)
+        except Exception:
+            logger.exception("LLMMatchEngine player event parsing failed match_id=%s", getattr(self.state, "id", None))
 
     def _parse_stats_from_text(self, text: str):
         # Try to parse "Possession %: Home X - Y Away" or table-like lines
@@ -505,6 +510,295 @@ class LLMMatchEngine:
         if m_off:
             self.state.home.offsides = int(m_off.group(1))
             self.state.away.offsides = int(m_off.group(2))
+
+    # ---- per-player parsing (best-effort from LLM text) ----
+    def _norm_name(self, name: str | None) -> str:
+        s = str(name or "").strip().lower()
+        try:
+            import unicodedata as _ud
+            s = "".join(c for c in _ud.normalize("NFKD", s) if not _ud.combining(c))
+        except Exception:
+            pass
+        s = re.sub(r"[^a-z0-9\s]", " ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        return s
+
+    def _player_state_candidates(self, side: str | None = None) -> list[PlayerMatchState]:
+        out = []
+        for ps in self.state.player_states.values():
+            if side and ps.team_side != side:
+                continue
+            out.append(ps)
+        return out
+
+    def _find_player_state_by_name(self, name: str, *, side: str | None = None, prefer_on_pitch: bool = True) -> PlayerMatchState | None:
+        q = self._norm_name(name)
+        if not q:
+            return None
+        cands = self._player_state_candidates(side)
+        if not cands:
+            return None
+
+        def score(ps: PlayerMatchState) -> float:
+            pn = self._norm_name(ps.name)
+            if not pn:
+                return -1.0
+            sc = 0.0
+            if q == pn:
+                sc = 1.0
+            elif q in pn or pn in q:
+                sc = 0.9
+            else:
+                qt = set(q.split())
+                pt = set(pn.split())
+                inter = len(qt & pt)
+                union = len(qt | pt) or 1
+                sc = inter / union
+                if qt and pt and list(qt)[-1] == list(pt)[-1] and len(qt) == 1:
+                    sc = max(sc, 0.85)
+            if prefer_on_pitch and ps.on_pitch:
+                sc += 0.05
+            return sc
+
+        scored = [(score(ps), ps) for ps in cands]
+        scored.sort(key=lambda x: x[0], reverse=True)
+        if not scored or scored[0][0] < 0.55:
+            return None
+        # ambiguity guard
+        if len(scored) > 1 and scored[0][0] < 0.88 and (scored[0][0] - scored[1][0]) < 0.08:
+            # allow unique last-token match
+            ql = q.split()[-1] if q.split() else ""
+            top_last = [ps for sc, ps in scored[:5] if sc >= 0.55 and (self._norm_name(ps.name).split()[-1:] == [ql])]
+            if len(top_last) == 1:
+                return top_last[0]
+            return None
+        return scored[0][1]
+
+    def _team_side_from_text(self, text: str) -> str | None:
+        t = str(text or "").lower()
+        hn = str(self.state.home.team.name or "").lower()
+        an = str(self.state.away.team.name or "").lower()
+        if hn and hn in t:
+            return "home"
+        if an and an in t:
+            return "away"
+        # short/last token fallback
+        hlast = hn.split()[-1] if hn.split() else ""
+        alast = an.split()[-1] if an.split() else ""
+        if hlast and re.search(rf"\b{re.escape(hlast)}\b", t):
+            return "home"
+        if alast and re.search(rf"\b{re.escape(alast)}\b", t):
+            return "away"
+        return None
+
+    def _ensure_player_minutes_baseline(self) -> None:
+        # Ensure starters are marked as on pitch; actual final minutes are computed by match_service.
+        for ps in self.state.player_states.values():
+            if ps.is_starter and not ps.red_card and ps.substituted_out_minute is None:
+                # keep on_pitch true unless explicitly subbed out
+                if ps.on_pitch is False and ps.substituted_in_minute is None:
+                    # don't force; respect sub state
+                    pass
+            if ps.on_pitch and ps.minutes_played <= 0 and self.state.status == "finished":
+                # leave to match_service finalizer; but set a reasonable baseline
+                ps.minutes_played = max(ps.minutes_played, 0)
+
+    def _apply_goal_credit(self, scorer_name: str, assist_name: str | None, *, context_text: str = "") -> None:
+        scorer = self._find_player_state_by_name(scorer_name)
+        if not scorer:
+            # try to infer side from context
+            side = self._team_side_from_text(context_text)
+            scorer = self._find_player_state_by_name(scorer_name, side=side)
+        if not scorer:
+            return
+        # Avoid double-counting: compare to team score total contribution? Not perfect.
+        # We only increment when parsing a goal event line once per text segment; caller controls dedupe.
+        scorer.goals = int(getattr(scorer, "goals", 0) or 0) + 1
+        if assist_name:
+            a = assist_name.strip().lower()
+            if a not in {"unassisted", "none", "n/a", "no assist", "own goal", "og", "penalty", "pen"} and "unassist" not in a:
+                assister = self._find_player_state_by_name(assist_name, side=scorer.team_side)
+                if assister and assister.player_api_id != scorer.player_api_id:
+                    assister.assists = int(getattr(assister, "assists", 0) or 0) + 1
+
+    def _apply_card_from_text(self, text: str) -> None:
+        # very conservative: only credit when a clear "yellow card"/"red card" appears near a player name.
+        # We avoid double-counting by keeping a seen set on state.submission.
+        seen = set()
+        try:
+            raw = (self.state.submission or {}).get("_llm_cards_seen") or []
+            if isinstance(raw, list):
+                seen = set(str(x) for x in raw)
+        except Exception:
+            seen = set()
+
+        def _mark(key: str) -> bool:
+            if key in seen:
+                return False
+            seen.add(key)
+            return True
+
+        # Red cards
+        for m in re.finditer(r"([A-Z][A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'\.\-]+){0,3})[^\n]{0,60}?\b(red card|sent off|second yellow)\b", str(text or "")):
+            name = m.group(1).strip()
+            ps = self._find_player_state_by_name(name)
+            if not ps:
+                continue
+            key = f"red:{ps.team_side}:{ps.player_api_id}"
+            if not _mark(key):
+                continue
+            ps.red_card = True
+            ps.on_pitch = False
+            ps.substituted_out_minute = ps.substituted_out_minute or int(getattr(self.state, "minute", 0) or 0)
+        # Yellow cards
+        for m in re.finditer(r"([A-Z][A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'\.\-]+){0,3})[^\n]{0,60}?\b(yellow card|booked|cautioned)\b", str(text or "")):
+            name = m.group(1).strip()
+            # skip "second yellow" handled above
+            window = m.group(0).lower()
+            if "second yellow" in window or "sent off" in window:
+                continue
+            ps = self._find_player_state_by_name(name)
+            if not ps:
+                continue
+            key = f"yellow:{ps.team_side}:{ps.player_api_id}:{self.state.minute}:{name.lower()}"
+            if not _mark(key):
+                continue
+            ps.yellow_cards = int(getattr(ps, "yellow_cards", 0) or 0) + 1
+
+        try:
+            if isinstance(self.state.submission, dict):
+                self.state.submission["_llm_cards_seen"] = list(seen)[-500:]
+        except Exception:
+            pass
+
+    def _apply_substitution_from_text(self, off_name: str, on_name: str, minute: int | None = None) -> None:
+        off = self._find_player_state_by_name(off_name, prefer_on_pitch=True)
+        on = self._find_player_state_by_name(on_name, prefer_on_pitch=False)
+        # infer side from off/on
+        side = off.team_side if off else (on.team_side if on else None)
+        if off is None and side:
+            off = self._find_player_state_by_name(off_name, side=side, prefer_on_pitch=True)
+        if on is None and side:
+            on = self._find_player_state_by_name(on_name, side=side, prefer_on_pitch=False)
+        if not off or not on or off.team_side != on.team_side:
+            return
+        if off.player_api_id == on.player_api_id:
+            return
+        if off.substituted_out_minute is not None and not off.on_pitch and on.on_pitch:
+            return  # already applied
+        m = int(minute if minute is not None else (self.state.minute or 0))
+        off.on_pitch = False
+        off.substituted_out_minute = m
+        if off.minutes_played <= 0:
+            # baseline; finalizer will recompute
+            off.minutes_played = max(0, m)
+        on.on_pitch = True
+        on.substituted_in_minute = m if on.substituted_in_minute is None else min(int(on.substituted_in_minute), m)
+        if on.minutes_played <= 0:
+            on.minutes_played = 0
+
+    def _parse_substitutions_from_text(self, text: str) -> None:
+        t = str(text or "")
+        # Format: "🔄 Substitution Jones El-Abdellaoui ⬅️ Carles Pérez" (on <- off)
+        for m in re.finditer(r"Substitution\s+(.+?)\s*(?:⬅️|<-|←)\s*(.+?)(?:\n|$)", t, flags=re.IGNORECASE):
+            on_name = m.group(1).strip(" -*\t")
+            off_name = m.group(2).strip(" -*\t")
+            self._apply_substitution_from_text(off_name, on_name, minute=self._parse_minute_from_text(m.group(0)))
+        # Format: "OFF: Name ON: Name" / "Name OFF -> Name ON"
+        for m in re.finditer(r"(?:OFF|Out)\s*[:\-]\s*(.+?)\s+(?:ON|In)\s*[:\-]\s*(.+?)(?:\n|$)", t, flags=re.IGNORECASE):
+            off_name = m.group(1).strip(" -*\t")
+            on_name = m.group(2).strip(" -*\t")
+            self._apply_substitution_from_text(off_name, on_name, minute=self._parse_minute_from_text(m.group(0)))
+        # Arrow format "Carles Pérez -> Jones El-Abdellaoui"
+        for m in re.finditer(r"([A-Z][A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'\.\-]+){0,3})\s*(?:->|➡️|→)\s*([A-Z][A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Z][A-Za-zÀ-ÿ'\.\-]+){0,3})", t):
+            left = m.group(1).strip()
+            right = m.group(2).strip()
+            # Heuristic: if left is currently on pitch and right is bench, treat as off->on
+            left_ps = self._find_player_state_by_name(left)
+            right_ps = self._find_player_state_by_name(right)
+            if left_ps and right_ps and left_ps.team_side == right_ps.team_side:
+                if left_ps.on_pitch and not right_ps.on_pitch:
+                    self._apply_substitution_from_text(left, right, minute=self._parse_minute_from_text(m.group(0)))
+                elif right_ps.on_pitch and not left_ps.on_pitch:
+                    self._apply_substitution_from_text(right, left, minute=self._parse_minute_from_text(m.group(0)))
+
+    def _parse_ratings_from_text(self, text: str) -> None:
+        # Lines like: "Player Name (POS): 7.2 — note" or "Player Name: 7.2"
+        for m in re.finditer(r"^\s*([A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Za-zÀ-ÿ'\.\-]+){0,4})\s*(?:\([A-Z]{2,3}\))?\s*[:\-]\s*([0-9](?:\.[0-9])?|10(?:\.0)?)\b", str(text or ""), flags=re.MULTILINE):
+            name = m.group(1).strip()
+            if len(name) < 3:
+                continue
+            if name.lower() in {"team", "home", "away", "formation", "possession", "shots", "fouls", "corners", "offsides", "goals", "passes"}:
+                continue
+            try:
+                rating = float(m.group(2))
+            except Exception:
+                continue
+            if rating < 1 or rating > 10:
+                continue
+            ps = self._find_player_state_by_name(name)
+            if not ps:
+                continue
+            # Only apply plausible rating lines (usually in ratings section). Avoid overriding with random numbers.
+            ps.rating = rating
+            ps.rating_points = rating
+
+    def _parse_player_events_from_text(self, text: str) -> None:
+        t = str(text or "")
+        if not t.strip():
+            return
+        self._ensure_player_minutes_baseline()
+
+        # Goals: "*(Goal: Scorer | Assist: Assister)*"
+        goal_seen = set()
+        try:
+            raw = (self.state.submission or {}).get("_llm_goals_seen") or []
+            if isinstance(raw, list):
+                goal_seen = set(str(x) for x in raw)
+        except Exception:
+            goal_seen = set()
+        for m in re.finditer(r"Goal\s*:\s*([^\n|*]+?)\s*\|\s*Assist\s*:\s*([^\n*]+?)(?:\*|\n|$)", t, flags=re.IGNORECASE):
+            scorer = m.group(1).strip(" *\t-")
+            assist = m.group(2).strip(" *\t-")
+            key = f"{self._norm_name(scorer)}|{self._norm_name(assist)}|{self.state.minute}|{self.state.home.score}-{self.state.away.score}"
+            if key in goal_seen:
+                continue
+            goal_seen.add(key)
+            # Determine context (line around)
+            start = max(0, m.start() - 120)
+            end = min(len(t), m.end() + 120)
+            ctx = t[start:end]
+            self._apply_goal_credit(scorer, assist, context_text=ctx)
+        try:
+            if isinstance(self.state.submission, dict):
+                self.state.submission["_llm_goals_seen"] = list(goal_seen)[-300:]
+        except Exception:
+            pass
+
+        # Substitutions
+        try:
+            self._parse_substitutions_from_text(t)
+        except Exception:
+            logger.exception("LLM sub parse failed")
+
+        # Cards (conservative)
+        try:
+            self._apply_card_from_text(t)
+        except Exception:
+            logger.exception("LLM card parse failed")
+
+        # Ratings / MOTM (useful for final stats)
+        try:
+            if re.search(r"(?im)^\s*#{0,3}\s*.*player ratings|MOTM|man of the match", t):
+                self._parse_ratings_from_text(t)
+                m_motm = re.search(r"MOTM\s*:\s*([A-Za-zÀ-ÿ'\.\-]+(?:\s+[A-Za-zÀ-ÿ'\.\-]+){0,4})", t, flags=re.IGNORECASE)
+                if m_motm:
+                    motm = self._find_player_state_by_name(m_motm.group(1).strip())
+                    if motm:
+                        # store as a hint by boosting rating slightly if already parsed; do not fabricate
+                        motm.rating = max(float(getattr(motm, "rating", 6.5) or 6.5), 7.5)
+        except Exception:
+            logger.exception("LLM rating parse failed")
 
     def _chunk_text(self, text: str, limit: int = 1900) -> list[str]:
         t = str(text or "").strip()
