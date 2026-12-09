@@ -1322,15 +1322,35 @@ class SimCog(commands.Cog):
                 return
             team = session.state.team(side)
             squad = await self.bot.football_data.get_squad(team.team.api_id)
+            formation = str(payload.get("formation", "") or "")
+            starters_raw = str(payload.get("starters_raw", "") or "")
+            bench_raw = str(payload.get("bench_raw", "") or "")
             try:
-                lu = parse_lineup_submission(payload.get("formation", ""), payload.get("starters_raw", ""), payload.get("bench_raw", ""), squad, team.team.api_id, team.team.name)
+                lu = parse_lineup_submission(formation, starters_raw, bench_raw, squad, team.team.api_id, team.team.name)
             except LineupValidationError as e:
-                await interaction.followup.send(f"Lineup invalid: {e}", ephemeral=True)
-                return
+                # Fallback: retry with combined raw text to let squad-name scanning recover.
+                lu = None
+                combined = "\n".join([formation, starters_raw, bench_raw]).strip()
+                if combined:
+                    try:
+                        lu = parse_lineup_submission("", combined, "", squad, team.team.api_id, team.team.name)
+                    except Exception:
+                        lu = None
+                if lu is None:
+                    await interaction.followup.send(f"Lineup invalid: {e}", ephemeral=True)
+                    return
             except Exception:
                 logger.exception("Lineup submission parse failed")
-                await interaction.followup.send("Could not validate lineup. Please check names/numbers and try again.", ephemeral=True)
-                return
+                lu = None
+                combined = "\n".join([str(payload.get("formation", "") or ""), str(payload.get("starters_raw", "") or ""), str(payload.get("bench_raw", "") or "")]).strip()
+                if combined:
+                    try:
+                        lu = parse_lineup_submission("", combined, "", squad, team.team.api_id, team.team.name)
+                    except Exception:
+                        lu = None
+                if lu is None:
+                    await interaction.followup.send("Could not validate lineup. Please check names/numbers and try again.", ephemeral=True)
+                    return
 
             # Check availability (injured/unavailable)
             squad_by_id = {int(p.get("api_id") or 0): p for p in squad}
@@ -1467,12 +1487,43 @@ class SimCog(commands.Cog):
                     team.team.name,
                 )
             except LineupValidationError as e:
-                await interaction.followup.send(f"Lineup invalid: {e}", ephemeral=True)
-                return
+                # Combined-message split can misplace names; retry against the full raw message.
+                retry_err = e
+                lu = None
+                if raw_setup:
+                    try:
+                        lu = parse_lineup_submission(
+                            "",
+                            raw_setup,
+                            "",
+                            squad,
+                            team.team.api_id,
+                            team.team.name,
+                        )
+                    except Exception:
+                        lu = None
+                if lu is None:
+                    await interaction.followup.send(f"Lineup invalid: {retry_err}", ephemeral=True)
+                    return
             except Exception:
                 logger.exception("Setup lineup parse failed")
-                await interaction.followup.send("Could not validate lineup. Please check names/numbers and try again.", ephemeral=True)
-                return
+                # Last-chance retry with full raw message
+                lu = None
+                if raw_setup:
+                    try:
+                        lu = parse_lineup_submission(
+                            "",
+                            raw_setup,
+                            "",
+                            squad,
+                            team.team.api_id,
+                            team.team.name,
+                        )
+                    except Exception:
+                        lu = None
+                if lu is None:
+                    await interaction.followup.send("Could not validate lineup. Please check names/numbers and try again.", ephemeral=True)
+                    return
 
             squad_by_id = {int(p.get("api_id") or 0): p for p in squad}
             unavailable = []

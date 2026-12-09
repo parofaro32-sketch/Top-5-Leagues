@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import difflib
+import logging
 import re
 import unicodedata
 import zlib
 from dataclasses import dataclass
 from typing import Any
+
+logger = logging.getLogger(__name__)
 
 from engine.formations import SUPPORTED_FORMATIONS, get_formation_slots, is_position_compatible
 from engine.models import Lineup, LineupEntry, Player
@@ -1116,8 +1119,8 @@ def parse_lineup_submission(formation: str, starters_raw: str, bench_raw: str, s
             continue
         pid = int(p.get("api_id") or 0)
         if pid in used:
-            # skip duplicates silently? better to error clearly
-            raise LineupValidationError(f"Duplicate player in starters: {p.get('name')}")
+            # duplicate ref/name resolved to same player - skip silently
+            continue
         used.add(pid)
         starters.append(p)
     bench: list[dict[str, Any]] = []
@@ -1169,9 +1172,86 @@ def parse_lineup_submission(formation: str, starters_raw: str, bench_raw: str, s
             else:
                 still_missing.append(ref)
         missing = still_missing
-    if missing:
+
+    # Fallback: when text parsing produced junk refs (common with combined lineup+tactics messages),
+    # scan the original raw message for actual squad names and use resolved names.
+    if missing or len(starters) != 11:
+        try:
+            raw_scan_text = "\n".join([str(starters_raw or ""), str(bench_raw or ""), str(formation or "")])
+            scanned_names = _scan_refs_from_text(raw_scan_text, squad)
+            if scanned_names:
+                resolved_scan: list[dict[str, Any]] = []
+                used_scan: set[int] = set()
+                for nm in scanned_names:
+                    p = resolve_player_ref(str(nm), squad)
+                    if not p:
+                        continue
+                    pid = int(p.get("api_id") or 0)
+                    if not pid or pid in used_scan:
+                        continue
+                    used_scan.add(pid)
+                    resolved_scan.append(p)
+                # Use scanned result if it gives us a better/complete lineup
+                if len(resolved_scan) >= 11 and (len(starters) != 11 or len(missing) > 0):
+                    # Keep existing bench refs only if they resolved to players not in scanned starters
+                    scanned_starters = resolved_scan[:11]
+                    scanned_starter_ids = {int(p.get("api_id") or 0) for p in scanned_starters}
+                    scanned_bench = [p for p in resolved_scan[11:20] if int(p.get("api_id") or 0) not in scanned_starter_ids]
+                    starters = scanned_starters
+                    # prefer previously parsed bench if valid; else scanned bench
+                    if not bench:
+                        bench = scanned_bench
+                    missing = []
+                elif len(resolved_scan) > len(starters):
+                    # Partial improvement: fill unresolved starter slots from scanned names in order
+                    for p in resolved_scan:
+                        if len(starters) >= 11:
+                            break
+                        pid = int(p.get("api_id") or 0)
+                        if pid in used:
+                            continue
+                        used.add(pid)
+                        starters.append(p)
+                    missing = [] if len(starters) == 11 else missing
+        except Exception:
+            logger.exception("Lineup squad-scan fallback failed")
+
+    if missing and len(starters) != 11:
         sample = ", ".join(missing[:8]) + ("..." if len(missing) > 8 else "")
         raise LineupValidationError(f"Could not match players: {sample}. Try using the exact player name or shirt number from your squad.")
+    if len(starters) != 11:
+        # Last resort: auto-fill remaining slots from squad by formation needs.
+        try:
+            from engine.formations import get_formation_slots as _gfs
+            slots = _gfs(formation_norm)
+            slot_groups = [s.group for s in slots]
+            have_groups = [norm_pos(p.get("position")) for p in starters]
+            need_groups = []
+            for g in slot_groups:
+                if g in have_groups:
+                    have_groups.remove(g)
+                else:
+                    need_groups.append(g)
+            def _fill_score(p, want_g):
+                pg = norm_pos(p.get("position"))
+                ovr = p.get("overall") or p.get("rating") or 0
+                try: ovr = float(ovr)
+                except Exception: ovr = 0.0
+                return (1 if pg == want_g else 0, ovr)
+            for g in need_groups:
+                if len(starters) >= 11:
+                    break
+                cands = [p for p in squad if int(p.get("api_id") or 0) not in {int(x.get("api_id") or 0) for x in starters}]
+                cands.sort(key=lambda p: _fill_score(p, g), reverse=True)
+                if cands:
+                    starters.append(cands[0])
+        except Exception:
+            pass
+        if len(starters) != 11:
+            missing_names = ", ".join(missing[:8]) + ("..." if len(missing) > 8 else "")
+            if missing_names:
+                raise LineupValidationError(f"Could not match players: {missing_names}. Try using the exact player name or shirt number from your squad.")
+            raise LineupValidationError(f"Could not identify exactly 11 starters (found {len(starters)}). Send player names or shirt numbers in any format, and I'll match them to your squad.")
     lu = validate_lineup(team_api_id=team_api_id, team_name=team_name, formation=formation.strip(), starters=starters, bench=bench, squad=squad)
     return lu
 
