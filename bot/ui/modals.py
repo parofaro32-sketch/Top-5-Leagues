@@ -85,6 +85,63 @@ class TacticsTextModal(discord.ui.Modal, title="Confirm Tactics"):
                 pass
 
 
+class BreakTacticsSubsModal(discord.ui.Modal, title="Submit Tactics & Subs"):
+    tactics_text = discord.ui.TextInput(
+        label="Tactics / instructions (optional)",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=3000,
+        placeholder="Tactical changes for this break (formation, press, tempo, etc.).",
+    )
+    subs_text = discord.ui.TextInput(
+        label="Substitutions (optional)",
+        style=discord.TextStyle.paragraph,
+        required=False,
+        max_length=1000,
+        placeholder="Examples: Saka -> Martinelli, Rice off for Norgaard. You can also type subs in tactics.",
+    )
+
+    def __init__(self, on_submit_data):
+        super().__init__()
+        self._on_submit_data = on_submit_data
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        raw_tactics = str(self.tactics_text.value or "").strip()
+        raw_subs = str(self.subs_text.value or "").strip()
+        combined = "\n".join([x for x in [raw_tactics, raw_subs] if x]).strip()
+        updates = {}
+        summary = raw_tactics[:500] if raw_tactics else (raw_subs[:500] if raw_subs else None)
+        try:
+            if raw_tactics:
+                settings = getattr(getattr(interaction, "client", None), "settings", None)
+                updates = await parse_tactics_text_async(raw_tactics, settings=settings)
+                updates = normalize_tactics(updates)
+                parsed_summary = sanitize_tactics_summary(tactics_summary(updates))
+                if parsed_summary:
+                    summary = parsed_summary
+                elif raw_tactics:
+                    summary = raw_tactics[:500]
+        except Exception:
+            updates = {}
+            summary = raw_tactics[:1000] if raw_tactics else summary
+        try:
+            await self._on_submit_data(interaction, updates, summary, raw_tactics, raw_subs, combined)
+        except TypeError:
+            # Backward compat
+            try:
+                await self._on_submit_data(interaction, updates, summary, combined)
+            except TypeError:
+                await self._on_submit_data(interaction, updates, summary)
+        except Exception as e:
+            try:
+                if not interaction.response.is_done():
+                    await interaction.response.send_message(f"Failed to save break instructions: {e}", ephemeral=True)
+                else:
+                    await interaction.followup.send(f"Failed to save break instructions: {e}", ephemeral=True)
+            except Exception:
+                pass
+
+
 class LineupSubmitModal(discord.ui.Modal, title="Submit Lineup"):
     formation = discord.ui.TextInput(
         label="Formation",

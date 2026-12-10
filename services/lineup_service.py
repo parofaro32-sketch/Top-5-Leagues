@@ -837,12 +837,22 @@ def split_combined_setup_message(text: str) -> dict[str, str]:
                 lineup_lines.append(s)
                 continue
             tac_score = _score_tactics_line(s)
-            looks_like_players = bool(re.search(r"[A-Za-zÀ-ÿ'`.\-]{2,}", s)) and (
-                s.count(",") >= 2 or bool(re.search(r"\b\d+\s*[\.\-\)]", s)) or len(s.split()) <= 6
+            low_s = " " + re.sub(r"[^a-z0-9\s\-]+", " ", str(s or "").lower()) + " "
+            low_s = re.sub(r"\s+", " ", low_s)
+            kw_hits = sum(1 for kw in TACTICS_KEYWORDS if kw in low_s)
+            # player-like if: has commas/list markers, short token count, or is a name-heavy line with no tactic keywords
+            looks_like_players = bool(re.search(r"[A-Za-zÀ-ÿ'\`\.\-]{2,}", s)) and (
+                s.count(",") >= 2
+                or bool(re.search(r"\b\d+\s*[\.\-\)]", s))
+                or len(s.split()) <= 6
+                or (kw_hits == 0 and len(s.split()) <= 14)
             )
-            looks_like_tactic = tac_score >= 2 or (tac_score >= 1 and len(s.split()) >= 5)
-            if looks_like_tactic and not (looks_like_players and tac_score < 2):
+            # treat as tactic only when there are actual tactical keywords/signals
+            looks_like_tactic = (kw_hits >= 2) or (kw_hits >= 1 and len(s.split()) >= 5)
+            if looks_like_tactic and not (looks_like_players and kw_hits < 2):
                 tac_lines.append(s)
+            else:
+                lineup_lines.append(s)
             else:
                 lineup_lines.append(s)
         if tac_lines and lineup_lines:
@@ -911,58 +921,119 @@ def parse_lineup_submission(formation: str, starters_raw: str, bench_raw: str, s
 
     def _scan_refs_from_text(txt: str, squad_list: list[dict[str, Any]], exclude_ids: set[int] | None = None) -> list[str]:
         exclude_ids = exclude_ids or set()
-        low = " " + re.sub(r"\s+", " ", str(txt or "").lower()) + " "
-        found: list[tuple[int, str]] = []
+        raw_txt = str(txt or "")
+        low = " " + re.sub(r"\s+", " ", raw_txt.lower()) + " "
+        low_col = re.sub(r"[^a-z0-9]+", "", low)
+        # Build token set from text for unique-token matching
+        text_tokens = set(re.findall(r"[a-zà-ÿ0-9']{3,}", low))
+        found: list[tuple[int, str, int]] = []  # (pos, name, score)
+        used_names_norm: set[str] = set()
+
+        # Precompute normalized squad info
+        squad_info = []
         for p in squad_list:
             pid = int(p.get("api_id") or 0)
-            if not pid or pid in exclude_ids:
-                continue
             name = str(p.get("name") or "").strip()
-            if not name:
+            if not pid or not name:
                 continue
             nl = _norm_name(name)
             if not nl:
                 continue
-            # Match by full name or last name token boundary in text
-            patterns = [re.escape(nl)]
-            parts = nl.split()
-            if len(parts) > 1:
-                patterns.append(re.escape(parts[-1]))
-            # also collapsed form
+            parts = [t for t in nl.split() if t]
             col = re.sub(r"[^a-z0-9]+", "", nl)
-            low_col = re.sub(r"[^a-z0-9 ]+", "", low)
+            squad_info.append((p, pid, name, nl, parts, col))
+
+        # Count token frequencies to detect unique mentions
+        token_counts: dict[str, int] = {}
+        for _, _, _, _, parts, _ in squad_info:
+            for tok in parts:
+                if len(tok) >= 4:
+                    token_counts[tok] = token_counts.get(tok, 0) + 1
+
+        for p, pid, name, nl, parts, col in squad_info:
+            if pid in exclude_ids:
+                continue
             matched = False
-            for pat in patterns:
-                if re.search(r"(?<![a-z0-9])" + pat + r"(?![a-z0-9])", low):
-                    matched = True
-                    break
-            if not matched and len(col) >= 5 and col in re.sub(r"[^a-z0-9]+", "", low):
+            score = 0
+            pos = 10**9
+
+            # 1) Full name match
+            if nl and re.search(r"(?<![a-z0-9])" + re.escape(nl) + r"(?![a-z0-9])", low):
                 matched = True
+                score = 100
+                pos = low.find(nl)
+
+            # 2) Last-name (or last token) match
+            if not matched and parts:
+                last = parts[-1]
+                if len(last) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(last) + r"(?![a-z0-9])", low):
+                    # unique last token in squad?
+                    same_last = [x for x in squad_info if x[4] and x[4][-1] == last and x[1] not in exclude_ids]
+                    if len(same_last) == 1:
+                        matched = True
+                        score = 90
+                        pos = low.find(last)
+                    else:
+                        # ambiguous last name: require another token present
+                        other = [t for t in parts[:-1] if len(t) >= 3 and t in text_tokens]
+                        if other:
+                            matched = True
+                            score = 85
+                            pos = low.find(last)
+
+            # 3) First-name unique match
+            if not matched and len(parts) >= 2:
+                first = parts[0]
+                if len(first) >= 4 and re.search(r"(?<![a-z0-9])" + re.escape(first) + r"(?![a-z0-9])", low):
+                    same_first = [x for x in squad_info if len(x[4]) >= 1 and x[4][0] == first and x[1] not in exclude_ids]
+                    if len(same_first) == 1:
+                        matched = True
+                        score = 80
+                        pos = low.find(first)
+
+            # 4) Any unique token match (>=5 chars)
             if not matched:
-                # shirt number as token
+                for tok in parts:
+                    if len(tok) < 5:
+                        continue
+                    if token_counts.get(tok, 0) == 1 and re.search(r"(?<![a-z0-9])" + re.escape(tok) + r"(?![a-z0-9])", low):
+                        matched = True
+                        score = 75
+                        pos = low.find(tok)
+                        break
+
+            # 5) Collapsed alnum match (handles N'Golo, hyphens)
+            if not matched and len(col) >= 6 and col in low_col:
+                matched = True
+                score = 70
+                pos = max(0, low_col.find(col))
+
+            # 6) Shirt number + name fragment
+            if not matched:
                 num = p.get("number")
                 try:
                     if num is not None and re.search(r"(?<!\d)" + re.escape(str(int(num))) + r"(?!\d)", low):
-                        # number alone is ambiguous; only accept if name fragment also present
                         for tok in parts:
-                            if len(tok) >= 4 and tok in low:
+                            if len(tok) >= 3 and tok in text_tokens:
                                 matched = True
+                                score = 60
+                                pos = low.find(tok)
                                 break
                 except Exception:
                     pass
+
             if matched:
-                # position in text for ordering
-                pos = low.find(parts[-1]) if parts else low.find(nl)
                 if pos < 0:
                     pos = 10**9
-                found.append((pos, name))
-        found.sort(key=lambda x: x[0])
+                found.append((pos, name, score))
+
+        found.sort(key=lambda x: (x[0], -x[2]))
         # dedupe by name
         seen = set()
-        refs = []
-        for _, nm in found:
+        refs: list[str] = []
+        for _, nm, _ in found:
             k = _norm_name(nm)
-            if k in seen:
+            if not k or k in seen:
                 continue
             seen.add(k)
             refs.append(nm)
@@ -1046,6 +1117,34 @@ def parse_lineup_submission(formation: str, starters_raw: str, bench_raw: str, s
                 except Exception:
                     pass
             return lu
+
+    # Prefer squad-name scanning on the full raw text (most reliable when users add preamble/labels).
+    full_raw_scan = _scan_refs_from_text("\n".join([str(formation or ""), str(starters_raw or ""), str(bench_raw or "")]), squad)
+    if full_raw_scan:
+        def _resolve_count(refs: list[str]) -> int:
+            seen_ids: set[int] = set()
+            ok = 0
+            for r in refs:
+                p = resolve_player_ref(str(r), squad)
+                if p:
+                    pid = int(p.get("api_id") or 0)
+                    if pid and pid not in seen_ids:
+                        seen_ids.add(pid)
+                        ok += 1
+            return ok
+
+        starter_resolved = _resolve_count([str(x) for x in starter_refs])
+        bench_resolved = _resolve_count([str(x) for x in bench_refs])
+        # Use scan when it gives a complete/stronger result, or when text refs are junky.
+        if len(full_raw_scan) >= 11 and (starter_resolved < 9 or len(starter_refs) < 11 or (str(bench_raw or "").strip() and bench_resolved == 0) or (not bench_refs and len(full_raw_scan) > 11)):
+            if not bench_refs or bench_resolved == 0:
+                starter_refs = full_raw_scan[:11]
+                bench_refs = full_raw_scan[11:20] if len(full_raw_scan) > 11 else bench_refs
+            else:
+                starter_refs = full_raw_scan[:11]
+                # keep explicit bench refs if they resolve
+        elif len(full_raw_scan) >= 11 and starter_resolved >= 9 and not bench_refs and len(full_raw_scan) > 11:
+            bench_refs = [nm for nm in full_raw_scan[11:20]]
 
     # If parsing gave too few starters, try harder: scan raw text against squad
     if len(starter_refs) < 11:

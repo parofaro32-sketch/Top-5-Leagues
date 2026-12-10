@@ -12,7 +12,7 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from bot.ui.modals import LineupSubmitModal, MatchSetupSubmitModal, SubsTextModal, TacticsTextModal
+from bot.ui.modals import BreakTacticsSubsModal, LineupSubmitModal, MatchSetupSubmitModal, SubsTextModal, TacticsTextModal
 from bot.ui.views import BreakControlView, LeagueSelect, SimpleChoiceView, TeamSelect
 from services.lineup_service import LineupValidationError, format_squad_for_manager, parse_break_subs_text, parse_lineup_submission, resolve_player_ref
 
@@ -1107,13 +1107,13 @@ class SimCog(commands.Cog):
             if session is not None:
                 side = self._resolve_side_for_session(session, uid)
                 if not side:
-                    await self._safe_send(interaction, "Only assigned human managers can submit tactics for their side.", ephemeral=True)
+                    await self._safe_send(interaction, "Only assigned human managers can submit tactics/subs for their side.", ephemeral=True)
                     return
                 if session.state.status in {"finished", "cancelled"} or not session.state.pending_break:
                     await self._safe_send(interaction, "No active tactical break for this match.", ephemeral=True)
                     return
 
-            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
+            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_tactics: str = "", raw_subs: str = "", combined_raw: str = ""):
                 try:
                     if not inter.response.is_done():
                         await inter.response.defer(ephemeral=True)
@@ -1126,30 +1126,135 @@ class SimCog(commands.Cog):
                         return
                     s = self._resolve_side_for_session(sess, inter.user.id if inter.user else None)
                     if not s:
-                        await inter.followup.send("Only assigned human managers can submit tactics for their side.", ephemeral=True)
+                        await inter.followup.send("Only assigned human managers can submit tactics/subs for their side.", ephemeral=True)
                         return
                     if sess.state.status in {"finished", "cancelled"} or not sess.state.pending_break:
                         await inter.followup.send("No active tactical break for this match.", ephemeral=True)
                         return
                     brk = sess.state.pending_break or "current"
                     subm = sess.state.submission if isinstance(sess.state.submission, dict) else {}
-                    if raw_text:
-                        subm[f"{s}_break_tactics_text_{brk}"] = str(raw_text)[:2000]
+
+                    raw_tactics = str(raw_tactics or "").strip()
+                    raw_subs = str(raw_subs or "").strip()
+                    combined_raw = str(combined_raw or "\n".join([x for x in [raw_tactics, raw_subs] if x])).strip()
+                    if not combined_raw and not raw_subs and not raw_tactics:
+                        await inter.followup.send("Please provide tactics changes and/or substitutions.", ephemeral=True)
+                        return
+
+                    # Parse substitutions from subs field + tactics field (user may type them in either).
+                    parsed_subs = []
+                    sub_parse_err = None
+                    for candidate in [raw_subs, raw_tactics, combined_raw]:
+                        cand = str(candidate or "").strip()
+                        if not cand:
+                            continue
+                        try:
+                            parsed = parse_break_subs_text(cand, sess.state, s)
+                        except Exception as e:
+                            parsed = []
+                            sub_parse_err = e
+                        if parsed:
+                            # merge unique subs
+                            seen = {(int(x.get("off_player_id") or 0), int(x.get("on_player_id") or 0)) for x in parsed_subs}
+                            for item in parsed:
+                                k = (int(item.get("off_player_id") or 0), int(item.get("on_player_id") or 0))
+                                if k in seen:
+                                    continue
+                                seen.add(k)
+                                parsed_subs.append(item)
+
+                    # Persist raw text for LLM engine / audit
+                    if raw_tactics:
+                        subm[f"{s}_break_tactics_text_{brk}"] = raw_tactics[:2000]
+                    if raw_subs:
+                        subm[f"{s}_break_subs_text_{brk}"] = raw_subs[:2000]
+                    if combined_raw:
+                        subm[f"{s}_break_combined_text_{brk}"] = combined_raw[:4000]
+                    akey = f"{s}_break_actions_{brk}"
+                    actions = subm.setdefault(akey, {"substitutions": [], "tactics_updates": {}, "summary": None})
+                    if raw_subs:
+                        actions["raw_subs_text"] = raw_subs[:2000]
+                    if raw_tactics:
+                        actions["raw_tactics_text"] = raw_tactics[:2000]
+                    if combined_raw:
+                        actions["raw_combined_text"] = combined_raw[:4000]
+                    subm[akey] = actions
+                    sess.state.submission = subm
+
+                    # Apply parsed subs now (engine-agnostic). Also mark ready when tactics/subs submitted.
+                    evs = []
+                    sub_txt = ""
+                    applied = False
+                    if parsed_subs:
+                        try:
+                            evs = await sess.apply_break_actions(s, substitutions=parsed_subs, tactics_updates=updates or {}, summary=summary or ("Manager submitted tactics & subs" if raw_tactics else "Manager submitted substitutions"), mark_done=True)
+                            sub_txt = ", ".join([f"{x.get('off_name','?')}→{x.get('on_name','?')}" for x in parsed_subs if isinstance(x, dict)])
+                            applied = True
+                        except Exception:
+                            logger.exception("br:submit parsed subs apply failed match_id=%s side=%s", match_id, s)
+                            evs = []
+                            sub_txt = ""
+                    if not applied:
+                        await sess.apply_break_actions(s, substitutions=[], tactics_updates=updates or {}, summary=summary or ("Manager submitted tactics" if raw_tactics else "Manager submitted break instructions"), mark_done=True)
+
+                    # Save raw fields even if apply_break_actions saved too
+                    try:
                         sess.state.submission = subm
-                    await sess.apply_break_actions(s, substitutions=[], tactics_updates=updates, summary=summary or "Manager submitted tactics")
-                    await inter.followup.send(f"{s.title()} tactics submitted privately and side marked ready.", ephemeral=True)
+                        await sess.save()
+                    except Exception:
+                        pass
+
+                    parts = []
+                    if raw_tactics:
+                        parts.append("tactics")
+                    if sub_txt:
+                        parts.append(f"subs ({sub_txt})")
+                    elif raw_subs or (combined_raw and not raw_tactics):
+                        parts.append("sub instructions")
+                    if not parts:
+                        parts.append("instructions")
+                    # Signal touchline window (2 min) before auto-resume.
+                    try:
+                        now_ts = int(__import__('time').time())
+                        tw = subm.setdefault("_touchline_window", {})
+                        tw[s] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                        sess.state.submission = subm
+                        await sess.save()
+                    except Exception:
+                        pass
+
+                    await inter.followup.send(f"{s.title()} {' + '.join(parts)} submitted privately. Side marked ready. You can still use Touchline Interactions for ~2 minutes before resume.", ephemeral=True)
+
+                    # Broadcast sub events
+                    if evs:
+                        try:
+                            ch = self.bot.get_channel(sess.state.channel_id) if sess.state.channel_id else None
+                            if ch is None and sess.state.channel_id:
+                                try:
+                                    ch = await self.bot.fetch_channel(sess.state.channel_id)
+                                except Exception:
+                                    ch = None
+                            if ch is None:
+                                ch = getattr(inter, "channel", None)
+                            if ch:
+                                try:
+                                    await self._send_events_live(ch, evs, delay=0.5, state=sess.state)
+                                except Exception:
+                                    logger.exception("Failed to broadcast break sub events via live sender match_id=%s", match_id)
+                        except Exception:
+                            logger.exception("Failed to broadcast break sub events match_id=%s", match_id)
                 except Exception:
                     logger.exception("br:submit modal save failed match_id=%s", match_id)
                     try:
-                        await inter.followup.send("Failed to save tactics. Please try again, or use /tactics.", ephemeral=True)
+                        await inter.followup.send("Failed to save tactics/subs. Please try again.", ephemeral=True)
                     except Exception:
                         pass
 
             try:
-                await interaction.response.send_modal(TacticsTextModal(on_submit))
+                await interaction.response.send_modal(BreakTacticsSubsModal(on_submit))
             except Exception:
                 logger.exception("br:submit send_modal failed match_id=%s", match_id)
-                await self._safe_send(interaction, "Failed to open tactics form. Please use /tactics as a fallback.", ephemeral=True)
+                await self._safe_send(interaction, "Failed to open tactics/subs form. Please try again.", ephemeral=True)
             return
 
         if action == "subs":
@@ -1286,7 +1391,16 @@ class SimCog(commands.Cog):
                 return
             try:
                 await session.apply_break_actions(side, substitutions=[], tactics_updates={}, summary=None)
-                await self._safe_send(interaction, f"{side.title()} side: current tactics kept and marked ready.", ephemeral=True)
+                try:
+                    subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
+                    tw = subm_tw.setdefault("_touchline_window", {})
+                    now_ts = int(__import__('time').time())
+                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                    session.state.submission = subm_tw
+                    await session.save()
+                except Exception:
+                    pass
+                await self._safe_send(interaction, f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~2 minutes (optional).", ephemeral=True)
             except Exception:
                 logger.exception("br:keep failed match_id=%s side=%s", match_id, side)
                 await self._safe_send(interaction, "Failed to keep current tactics. Please try again.", ephemeral=True)
@@ -1303,8 +1417,17 @@ class SimCog(commands.Cog):
                 from engine.ai_manager import decide_ai_break_actions
                 actions = decide_ai_break_actions(session.state, side)
                 evs = await session.apply_break_actions(side, substitutions=actions.get("substitutions", []), tactics_updates=actions.get("tactics_updates", {}), summary="Manager accepted AI adjustment")
+                try:
+                    subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
+                    tw = subm_tw.setdefault("_touchline_window", {})
+                    now_ts = int(__import__('time').time())
+                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                    session.state.submission = subm_tw
+                    await session.save()
+                except Exception:
+                    pass
                 subs = actions.get("substitutions", [])
-                txt = "AI adjustments applied and side marked ready."
+                txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~2 minutes (optional)."
                 if subs:
                     txt += " Subs: " + ", ".join([f"{s.get('on_name')} for {s.get('off_name')}" for s in subs])
                 await self._safe_send(interaction, txt[:1900], ephemeral=True)
@@ -2294,7 +2417,7 @@ class SimCog(commands.Cog):
         view = BreakControlView(session.state.id, session)
         if prompt_key not in self._break_prompts_sent:
             try:
-                await channel.send(_clamp("Managers: confirm ready or apply AI-suggested adjustments for your side."), view=view)
+                await channel.send(_clamp("Tactical break: submit tactics/subs (or Keep/AI) for your side. After both sides are ready, Touchline Interactions stay open for ~2 minutes before play resumes."), view=view)
                 self._break_prompts_sent.add(prompt_key)
             except Exception:
                 try:
@@ -2437,6 +2560,72 @@ class SimCog(commands.Cog):
                             logger.info("MATCH_FLOW waiting for break decisions match_id=%s break=%s", session.state.id, session.state.pending_break)
                             await asyncio.sleep(1)
                             continue
+                        # Touchline window: give human managers time to pick touchline interactions before resume.
+                        if session.state.pending_break and session.is_ready_to_resume() and (session.home_manager_id or session.away_manager_id):
+                            brk_key = str(session.state.pending_break)
+                            subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
+                            waited_key = f"_touchline_window_done_{brk_key}"
+                            if not subm_tw.get(waited_key):
+                                now_ts = int(__import__('time').time())
+                                tw = subm_tw.get("_touchline_window") if isinstance(subm_tw.get("_touchline_window"), dict) else {}
+                                expires = []
+                                for side_name, mgr_id in (("home", session.home_manager_id), ("away", session.away_manager_id)):
+                                    if not mgr_id:
+                                        continue
+                                    side_tw = tw.get(side_name) if isinstance(tw, dict) else None
+                                    if isinstance(side_tw, dict) and side_tw.get("expires_at"):
+                                        try:
+                                            expires.append(int(side_tw["expires_at"]))
+                                        except Exception:
+                                            pass
+                                    else:
+                                        expires.append(now_ts + 120)
+                                window_end = max(expires) if expires else (now_ts + 120)
+                                # cap to avoid absurd waits
+                                window_end = min(window_end, now_ts + 150)
+                                announce_key = f"_touchline_window_announced_{brk_key}"
+                                if not subm_tw.get(announce_key):
+                                    subm_tw[announce_key] = True
+                                    session.state.submission = subm_tw
+                                    try:
+                                        await session.save()
+                                    except Exception:
+                                        pass
+                                    try:
+                                        remaining = max(0, int(window_end - now_ts))
+                                        await channel.send(_clamp(f"⏳ Tactics locked in. Touchline Interactions are open for ~{max(1, remaining // 30) * 30}s (optional) before play resumes.", 500))
+                                    except Exception:
+                                        pass
+                                while int(__import__('time').time()) < window_end:
+                                    await asyncio.sleep(5)
+                                subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
+                                subm_tw[waited_key] = True
+                                session.state.submission = subm_tw
+                                try:
+                                    await session.save()
+                                except Exception:
+                                    pass
+                        # Resolve queued touchline interactions (generate LLM commentary now, post before resume)
+                        try:
+                            subm_touch = session.state.submission if isinstance(session.state.submission, dict) else {}
+                            pending_touch = subm_touch.get("_pending_touchline_actions") or []
+                            if isinstance(pending_touch, list) and pending_touch:
+                                from services.touchline_service import TouchlineService
+                                touch_svc = getattr(self.bot, "touchline_service", None)
+                                if touch_svc is None:
+                                    touch_svc = TouchlineService(self.bot.db, getattr(self.bot, "llm_service", None))
+                                    setattr(self.bot, "touchline_service", touch_svc)
+                                else:
+                                    # keep LLM reference fresh
+                                    if getattr(touch_svc, "llm", None) is None and getattr(self.bot, "llm_service", None) is not None:
+                                        touch_svc.llm = getattr(self.bot, "llm_service", None)
+                                touch_events = await touch_svc.resolve_pending_touchline_interactions(session, max_items=8)
+                                if touch_events:
+                                    await session.append_events(touch_events)
+                                    await session.save()
+                                    await self._send_events_live(channel, touch_events, delay=1.5, state=session.state)
+                        except Exception:
+                            logger.exception("Failed to resolve pending touchline interactions match_id=%s", session.state.id)
                         # Resume into next interval segment
                         if not is_llm_match_flow:
                             next_msg = _next_interval_text(pending, session.state)

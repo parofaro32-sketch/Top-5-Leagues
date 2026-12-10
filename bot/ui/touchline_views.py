@@ -283,7 +283,7 @@ class ConfirmButton(discord.ui.Button):
         if not side or not action:
             await interaction.response.send_message("Touchline interaction is incomplete.", ephemeral=True)
             return
-        # Acknowledge immediately (LLM may take time)
+        # Acknowledge immediately
         try:
             if not interaction.response.is_done():
                 await interaction.response.defer(ephemeral=True)
@@ -292,7 +292,7 @@ class ConfirmButton(discord.ui.Button):
 
         svc = panel._service()
         manager_name = interaction.user.display_name if interaction.user else "Manager"
-        res = await svc.create_touchline_event(
+        res = await svc.queue_touchline_interaction(
             session=session,
             side=side,
             manager_user_id=panel.manager_user_id,
@@ -308,25 +308,11 @@ class ConfirmButton(discord.ui.Button):
             await interaction.followup.send(f"❌ {res.get('reason') or 'Touchline interaction failed.'}", ephemeral=True)
             return
 
-        event = res.get("event")
-        if event:
-            try:
-                await session.append_events([event])
-                await session.save()
-            except Exception:
-                logger.exception("Failed to persist touchline event")
-
-            # send to live match channel
-            try:
-                ch = interaction.channel
-                if ch is None and getattr(session.state, "channel_id", None):
-                    ch = interaction.client.get_channel(int(session.state.channel_id))
-                    if ch is None:
-                        ch = await interaction.client.fetch_channel(int(session.state.channel_id))
-                if ch is not None:
-                    await ch.send(str(event.get("commentary") or "Touchline interaction.")[:1900])
-            except Exception:
-                logger.exception("Failed to send touchline event to match channel")
+        # Save queued touchline + any backend effects to session state.
+        try:
+            await session.save()
+        except Exception:
+            logger.exception("Failed to save queued touchline interaction match_id=%s", getattr(session.state, "id", None))
 
         # disable panel after success
         for child in panel.children:
@@ -335,7 +321,11 @@ class ConfirmButton(discord.ui.Button):
             await interaction.edit_original_response(embed=panel.embed(), view=panel)
         except Exception:
             pass
-        await interaction.followup.send("✅ Touchline interaction sent to live commentary.", ephemeral=True)
+
+        await interaction.followup.send(
+            "✅ Touchline interaction saved. It will be sent to the match LLM and shown in commentary after the break resumes.",
+            ephemeral=True,
+        )
 
 
 class NavRow(discord.ui.ActionRow):
