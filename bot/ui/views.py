@@ -55,7 +55,6 @@ class BreakControlView(discord.ui.View):
         try:
             self.confirm_ready.custom_id = f"br:{match_id}:keep"
             self.submit_tactics.custom_id = f"br:{match_id}:submit"
-            self.submit_subs.custom_id = f"br:{match_id}:subs"
             self.ai_ready.custom_id = f"br:{match_id}:ai"
             self.touchline.custom_id = f"br:{match_id}:touchline"
         except Exception:
@@ -85,14 +84,23 @@ class BreakControlView(discord.ui.View):
             pass
         try:
             await self.session.apply_break_actions(side, substitutions=[], tactics_updates={}, summary=None)
-            await interaction.followup.send(f"{side.title()} side: current tactics kept and marked ready.", ephemeral=True)
+            try:
+                subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
+                tw = subm.setdefault("_touchline_window", {})
+                now_ts = int(__import__('time').time())
+                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                self.session.state.submission = subm
+                await self.session.save()
+            except Exception:
+                pass
+            await interaction.followup.send(f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~2 minutes (optional).", ephemeral=True)
         except Exception:
             try:
                 await interaction.followup.send("Failed to keep current tactics. Please try again.", ephemeral=True)
             except Exception:
                 pass
 
-    @discord.ui.button(label="Submit Tactics", style=discord.ButtonStyle.success)
+    @discord.ui.button(label="Submit Tactics & Subs", style=discord.ButtonStyle.success)
     async def submit_tactics(self, interaction: discord.Interaction, button: discord.ui.Button):
         try:
             cid = (interaction.data or {}).get("custom_id", "")
@@ -100,11 +108,12 @@ class BreakControlView(discord.ui.View):
                 return  # handled by SimCog.on_interaction persistent dispatcher
             side = await self._resolve_side(interaction)
             if not side:
-                await interaction.response.send_message("Only assigned human managers can submit tactics for their side.", ephemeral=True)
+                await interaction.response.send_message("Only assigned human managers can submit tactics/subs for their side.", ephemeral=True)
                 return
-            from bot.ui.modals import TacticsTextModal
+            from bot.ui.modals import BreakTacticsSubsModal
+            from services.lineup_service import parse_break_subs_text
 
-            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_text: str = ""):
+            async def on_submit(inter: discord.Interaction, updates: dict[str, Any], summary: str | None, raw_tactics: str = "", raw_subs: str = "", combined_raw: str = ""):
                 try:
                     if not inter.response.is_done():
                         await inter.response.defer(ephemeral=True)
@@ -113,118 +122,51 @@ class BreakControlView(discord.ui.View):
                 try:
                     brk = self.session.state.pending_break or "current"
                     subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
-                    if raw_text:
-                        subm[f"{side}_break_tactics_text_{brk}"] = str(raw_text)[:2000]
+                    raw_tactics = str(raw_tactics or "").strip()
+                    raw_subs = str(raw_subs or "").strip()
+                    combined_raw = str(combined_raw or "\n".join([x for x in [raw_tactics, raw_subs] if x])).strip()
+                    parsed_subs = []
+                    for cand in [raw_subs, raw_tactics, combined_raw]:
+                        cand = str(cand or "").strip()
+                        if not cand:
+                            continue
+                        try:
+                            parsed = parse_break_subs_text(cand, self.session.state, side)
+                        except Exception:
+                            parsed = []
+                        for item in parsed:
+                            k = (int(item.get("off_player_id") or 0), int(item.get("on_player_id") or 0))
+                            if k not in {(int(x.get("off_player_id") or 0), int(x.get("on_player_id") or 0)) for x in parsed_subs}:
+                                parsed_subs.append(item)
+                    if raw_tactics:
+                        subm[f"{side}_break_tactics_text_{brk}"] = raw_tactics[:2000]
+                    if raw_subs:
+                        subm[f"{side}_break_subs_text_{brk}"] = raw_subs[:2000]
+                    self.session.state.submission = subm
+                    await self.session.apply_break_actions(side, substitutions=parsed_subs, tactics_updates=updates or {}, summary=summary or "Manager submitted tactics/subs", mark_done=True)
+                    try:
+                        import asyncio as _asyncio
+                        now_ts = int(__import__('time').time())
+                        tw = subm.setdefault("_touchline_window", {})
+                        tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
                         self.session.state.submission = subm
-                    await self.session.apply_break_actions(side, substitutions=[], tactics_updates=updates, summary=summary or "Manager submitted tactics")
-                    await inter.followup.send(f"{side.title()} tactics submitted privately and side marked ready.", ephemeral=True)
+                        await self.session.save()
+                    except Exception:
+                        pass
+                    await inter.followup.send(f"{side.title()} tactics/subs submitted privately and side marked ready. You can still use Touchline Interactions for ~2 minutes before resume.", ephemeral=True)
                 except Exception:
                     try:
-                        await inter.followup.send("Failed to save tactics. Please try again.", ephemeral=True)
+                        await inter.followup.send("Failed to save tactics/subs. Please try again.", ephemeral=True)
                     except Exception:
                         pass
 
-            await interaction.response.send_modal(TacticsTextModal(on_submit))
+            await interaction.response.send_modal(BreakTacticsSubsModal(on_submit))
         except Exception:
             try:
                 if not interaction.response.is_done():
-                    await interaction.response.send_message("Failed to open tactics form. Please try again.", ephemeral=True)
+                    await interaction.response.send_message("Failed to open tactics/subs form. Please try again.", ephemeral=True)
                 else:
-                    await interaction.followup.send("Failed to open tactics form. Please try again.", ephemeral=True)
-            except Exception:
-                pass
-
-    @discord.ui.button(label="Submit Subs", style=discord.ButtonStyle.primary)
-    async def submit_subs(self, interaction: discord.Interaction, button: discord.ui.Button):
-        try:
-            cid = (interaction.data or {}).get("custom_id", "")
-            if isinstance(cid, str) and cid.startswith("br:"):
-                return  # handled by SimCog.on_interaction persistent dispatcher
-            side = await self._resolve_side(interaction)
-            if not side:
-                await interaction.response.send_message("Only assigned human managers can submit subs for their side.", ephemeral=True)
-                return
-            from bot.ui.modals import SubsTextModal
-            from services.lineup_service import LineupValidationError, parse_break_subs_text
-
-            async def on_submit(inter: discord.Interaction, raw: str):
-                try:
-                    if not inter.response.is_done():
-                        await inter.response.defer(ephemeral=True)
-                except Exception:
-                    pass
-                raw_text = str(raw or "").strip()
-                brk = self.session.state.pending_break or "current"
-                subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
-                subm[f"{side}_break_subs_text_{brk}"] = raw_text
-                self.session.state.submission = subm
-                parsed_subs = []
-                parse_err = None
-                try:
-                    parsed_subs = parse_break_subs_text(raw_text, self.session.state, side)
-                except Exception as e:
-                    parse_err = e
-                evs = []
-                applied_txt = ""
-                if parsed_subs:
-                    try:
-                        evs = await self.session.apply_break_actions(side, substitutions=parsed_subs, tactics_updates={}, summary=None, mark_done=False)
-                        applied_txt = ", ".join([f"{s.get('off_name','?')}→{s.get('on_name','?')}" for s in parsed_subs if isinstance(s, dict)])
-                    except Exception as e:
-                        parse_err = e
-                        evs = []
-                # Always persist raw instruction for LLM engine / free-text flow
-                try:
-                    brk2 = self.session.state.pending_break or brk or "current"
-                    akey = f"{side}_break_actions_{brk2}"
-                    actions = subm.setdefault(akey, {"substitutions": [], "tactics_updates": {}, "summary": None})
-                    actions["raw_subs_text"] = raw_text
-                    subm[akey] = actions
-                    self.session.state.submission = subm
-                    await self.session.save()
-                except Exception:
-                    pass
-
-                if applied_txt:
-                    msg = f"{side.title()} substitutions recorded: {applied_txt}. You can still submit tactics or keep current tactics."
-                else:
-                    msg = f"{side.title()} substitution instructions recorded. They will be applied at the next break resume. You can still submit tactics or keep current tactics."
-                try:
-                    await inter.followup.send(msg[:1900], ephemeral=True)
-                except Exception:
-                    pass
-                # Broadcast to match channel (only for actually applied engine subs)
-                try:
-                    ch = inter.channel
-                    if ch is None and self.session.state.channel_id:
-                        ch = inter.client.get_channel(self.session.state.channel_id)
-                        if ch is None:
-                            ch = await inter.client.fetch_channel(self.session.state.channel_id)
-                    if ch and evs:
-                        for ev in evs:
-                            payload = ev.get("payload") or {}
-                            et = ev.get("event_type")
-                            if et == "substitution":
-                                minute = int(ev.get("minute", self.session.state.minute) or 0)
-                                extra = int(ev.get("extra_minute", self.session.state.extra_minute) or 0)
-                                mtxt = f"{minute}+{extra}'" if extra else f"{minute}'"
-                                side_ev = ev.get("team_side")
-                                team_name = self.session.state.team(side_ev).team.name if side_ev else "Team"
-                                on_name = payload.get("on_name") or "Substitute"
-                                off_name = payload.get("off_name") or "Player"
-                                reason = payload.get("reason")
-                                reason_txt = f" — {reason}" if reason else ""
-                                await ch.send(f"- **{mtxt}** — 🔁 **Substitution ({team_name}):** {on_name} comes on for {off_name}{reason_txt}."[:1900])
-                except Exception:
-                    pass
-
-            await interaction.response.send_modal(SubsTextModal(on_submit))
-        except Exception:
-            try:
-                if not interaction.response.is_done():
-                    await interaction.response.send_message("Failed to open subs form. Please try again.", ephemeral=True)
-                else:
-                    await interaction.followup.send("Failed to open subs form. Please try again.", ephemeral=True)
+                    await interaction.followup.send("Failed to open tactics/subs form. Please try again.", ephemeral=True)
             except Exception:
                 pass
 
@@ -264,7 +206,16 @@ class BreakControlView(discord.ui.View):
             actions = decide_ai_break_actions(self.session.state, side)
             evs = await self.session.apply_break_actions(side, substitutions=actions.get("substitutions", []), tactics_updates=actions.get("tactics_updates", {}), summary="Manager accepted AI adjustment")
             subs = actions.get("substitutions", [])
-            txt = "AI adjustments applied and side marked ready."
+            try:
+                subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
+                tw = subm.setdefault("_touchline_window", {})
+                now_ts = int(__import__('time').time())
+                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                self.session.state.submission = subm
+                await self.session.save()
+            except Exception:
+                pass
+            txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~2 minutes (optional)."
             if subs:
                 txt += " Subs: " + ", ".join([f"{s.get('on_name')} for {s.get('off_name')}" for s in subs])
             await interaction.followup.send(txt[:1900], ephemeral=True)

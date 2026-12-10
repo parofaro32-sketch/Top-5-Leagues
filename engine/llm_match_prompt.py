@@ -97,6 +97,21 @@ Or when there are subs:
 
 ---
 
+### 🎙️ TOUCHLINE INTERACTIONS (MANAGER BREAK ACTIONS)
+
+During tactical breaks, each human manager may perform a touchline interaction (encouragement, criticism, referee question, opposition reaction, celebration, or tactical communication).
+
+How this works:
+* Touchline interactions are selected by managers during the break window. They are then sent to you in the break-resume message with a summary of the action and any backend-applied effects.
+* You MUST treat these as real touchline moments that happened during/around the break. Reflect them naturally in the next segment's context/commentary when appropriate.
+* Effects are applied fairly by the match engine backend (small morale/confidence nudges, small tactical nudges, occasional manager card for heated referee protests). You MUST respect backend-applied effects and not override them.
+* Touchline interactions can influence momentum, body language, pressing intensity, confidence, or tactical emphasis in a realistic way — but they must NEVER directly force goals, cards for players, penalties, injuries, substitutions, or score changes.
+* No bias: never favor one team/manager. Apply the same realism standards to both sides.
+* Do NOT invent referee incidents, goals, or disciplinary events that were not in the match context. Only reference an incident if it was provided.
+* If a manager card was already applied by backend, you may mention it naturally; do not invent extra cards.
+
+---
+
 ### ⏱️ MATCH RHYTHM, EVENT DENSITY & CONSISTENCY
 
 * EVENT DENSITY (MANDATORY): Produce **4-6 key events per interval**. Target **~18 key events total** for a regular 90-minute match (28 is too many). Extra time, if played, adds 2-4 key events per extra interval.

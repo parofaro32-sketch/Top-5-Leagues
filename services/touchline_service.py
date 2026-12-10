@@ -410,7 +410,14 @@ class TouchlineService:
             if updates:
                 try:
                     from services.tactics_service import normalize_tactics
-                    team.tactics = normalize_tactics({**(team.tactics or {}), **updates})
+                    base = team.tactics if isinstance(team.tactics, dict) else {}
+                    merged = dict(base)
+                    for k, v in updates.items():
+                        if isinstance(v, dict) and isinstance(merged.get(k), dict):
+                            merged[k] = {**merged.get(k, {}), **v}
+                        else:
+                            merged[k] = v
+                    team.tactics = normalize_tactics(merged)
                     effects["applied"].append({"type": "tactical_nudge", "updates": updates})
                 except Exception:
                     # still return intended updates
@@ -523,7 +530,15 @@ class TouchlineService:
         return base
 
     # ---------- main entry ----------
-    async def create_touchline_event(self, *, session, side: str, manager_user_id: int, manager_name: str, action: TouchlineAction, target_player_api_id: int | None = None, incident_ref: str | None = None, intensity: str | None = None, guild_id: int | None = None, channel_id: int | None = None) -> dict[str, Any]:
+    async def queue_touchline_interaction(self, *, session, side: str, manager_user_id: int, manager_name: str, action: TouchlineAction, target_player_api_id: int | None = None, incident_ref: str | None = None, intensity: str | None = None, guild_id: int | None = None, channel_id: int | None = None) -> dict[str, Any]:
+        """Queue a touchline interaction during a break.
+
+        - Validates the pick.
+        - Applies backend effects immediately (fair, deterministic).
+        - Stores the pick as pending so it can be narrated by the LLM and posted
+          to the match feed AFTER the break resumes (when match continues).
+        - Does NOT call the LLM and does NOT post to the match channel.
+        """
         st = session.state
         ok, reason = self.validate_action(session=session, side=side, manager_user_id=manager_user_id, action=action, target_player_api_id=target_player_api_id, incident_ref=incident_ref)
         if not ok:
@@ -533,12 +548,12 @@ class TouchlineService:
         if not self.begin_inflight(st.id, manager_user_id, action.key, target_key):
             return {"ok": False, "reason": "This interaction is already being processed."}
 
+        row_id = None
         try:
             # resolve target
             target_player_name = None
             target_team_name = None
             target_team_api_id = None
-            target_side = None
             if action.target in {"own_player", "opposition_player"} and target_player_api_id is not None:
                 target_side = side if action.target == "own_player" else ("away" if side == "home" else "home")
                 ps = st.player_states.get(st.player_key(target_side, int(target_player_api_id)))
@@ -547,6 +562,7 @@ class TouchlineService:
                     tteam = st.home if target_side == "home" else st.away
                     target_team_name = tteam.team.name
                     target_team_api_id = int(tteam.team.api_id)
+
             incident = None
             if incident_ref:
                 for inc in self.available_incidents(session):
@@ -554,10 +570,10 @@ class TouchlineService:
                         incident = inc
                         break
 
-            # backend effects first
+            # backend effects first (fair/deterministic; no LLM)
             effects = self.apply_effects(session=session, side=side, action=action, target_player_api_id=target_player_api_id, intensity=intensity)
 
-            # DB pending row
+            # DB queued row
             row_id = await self.log_interaction({
                 "match_id": st.id,
                 "season_id": getattr(st, "season_id", None),
@@ -580,56 +596,193 @@ class TouchlineService:
                 "minute": int(st.minute or 0),
                 "score_home": int(st.home.score or 0),
                 "score_away": int(st.away.score or 0),
-                "status": "pending",
+                "status": "queued",
                 "effects": effects,
             })
 
-            commentary = await self.generate_commentary(
-                session=session, side=side, action=action, manager_name=manager_name,
-                target_player_name=target_player_name, incident=incident, intensity=intensity, effects=effects,
-            )
-            used_fallback = False
-            if not commentary:
-                used_fallback = True
-                commentary = self.fallback_commentary(
-                    session=session, side=side, action=action, manager_name=manager_name,
-                    target_player_name=target_player_name, incident=incident, intensity=intensity, effects=effects,
-                )
-
-            # format for feed
-            minute = int(st.minute or 0)
-            feed_text = f"{minute}' — TOUCHLINE: {commentary}"
-
-            # append as a real match event (saved by session append_events)
-            event = {
-                "event_type": "touchline_interaction",
-                "minute": minute,
-                "team_side": side,
-                "commentary": feed_text,
-                "payload": {
-                    "detail": feed_text,
-                    "action_key": action.key,
-                    "action_label": action.label,
-                    "category": action.category,
-                    "manager_user_id": int(manager_user_id),
-                    "target_player_api_id": target_player_api_id,
-                    "target_player_name": target_player_name,
-                    "incident_ref": incident_ref,
-                    "effects": effects,
-                    "llm": not used_fallback,
-                },
+            pending_record = {
+                "interaction_id": row_id,
+                "match_id": st.id,
+                "side": side,
+                "manager_user_id": int(manager_user_id),
+                "manager_name": str(manager_name),
+                "category": action.category,
+                "action_key": action.key,
+                "action_label": action.label,
+                "target_type": action.target,
+                "target_player_api_id": target_player_api_id,
+                "target_player_name": target_player_name,
+                "incident_ref": incident_ref,
+                "incident": incident,
+                "intensity": intensity,
+                "minute": int(st.minute or 0),
+                "score_home": int(st.home.score or 0),
+                "score_away": int(st.away.score or 0),
+                "effects": effects,
+                "queued_at": utc_now_iso(),
+                "status": "queued",
             }
 
-            # mark cooldown only after successful generation
+            subm = st.submission if isinstance(st.submission, dict) else {}
+            pending = subm.setdefault("_pending_touchline_actions", [])
+            if not isinstance(pending, list):
+                pending = []
+                subm["_pending_touchline_actions"] = pending
+            pending.append(pending_record)
+            # keep bounded
+            if len(pending) > 20:
+                subm["_pending_touchline_actions"] = pending[-20:]
+            st.submission = subm
+
+            # mark cooldown at queue time (prevents spam before resume)
             self.mark_cooldown(st.id, manager_user_id, action)
-            await self.update_interaction(row_id, status="completed", commentary=feed_text, effects=effects, error=None)
-            return {"ok": True, "event": event, "commentary": feed_text, "effects": effects, "interaction_id": row_id, "fallback": used_fallback}
+
+            return {
+                "ok": True,
+                "queued": True,
+                "interaction_id": row_id,
+                "pending_record": pending_record,
+                "effects": effects,
+                "message": "Touchline interaction saved. It will be shown in commentary and sent to the match LLM after the break resumes.",
+            }
         except Exception as e:
-            logger.exception("Touchline interaction failed match_id=%s action=%s", getattr(session.state, "id", None), action.key)
+            logger.exception("Touchline queue failed match_id=%s action=%s", getattr(session.state, "id", None), action.key)
             try:
-                await self.update_interaction(row_id, status="failed", commentary=None, effects=None, error=str(e)[:500])  # type: ignore[name-defined]
+                if row_id is not None:
+                    await self.update_interaction(int(row_id), status="failed", commentary=None, effects=None, error=str(e)[:500])
             except Exception:
                 pass
-            return {"ok": False, "reason": "Touchline interaction failed. Please try again."}
+            return {"ok": False, "reason": "Touchline interaction failed to save. Please try again."}
         finally:
             self.end_inflight(st.id, manager_user_id, action.key, target_key)
+
+    async def resolve_pending_touchline_interactions(self, session, *, max_items: int = 6) -> list[dict[str, Any]]:
+        """Generate LLM commentary for queued touchline actions and return match events.
+
+        Effects were already applied at queue time. This method only narrates + emits
+        feed events and marks DB rows completed.
+        """
+        st = session.state
+        subm = st.submission if isinstance(st.submission, dict) else {}
+        pending = subm.get("_pending_touchline_actions")
+        if not isinstance(pending, list) or not pending:
+            return []
+
+        to_resolve = pending[:max_items]
+        remaining = pending[max_items:]
+        events: list[dict[str, Any]] = []
+
+        for rec in to_resolve:
+            if not isinstance(rec, dict):
+                continue
+            if str(rec.get("status") or "queued") != "queued":
+                continue
+            try:
+                side = str(rec.get("side") or "")
+                if side not in {"home", "away"}:
+                    side = "home"
+                action = ACTION_BY_KEY.get(str(rec.get("action_key") or ""))
+                if not action:
+                    # skip unknown
+                    rec["status"] = "failed"
+                    rec["error"] = "unknown_action"
+                    continue
+                manager_name = str(rec.get("manager_name") or "Manager")
+                target_player_name = rec.get("target_player_name")
+                incident = rec.get("incident") if isinstance(rec.get("incident"), dict) else None
+                intensity = rec.get("intensity")
+                effects = rec.get("effects") if isinstance(rec.get("effects"), dict) else {}
+
+                commentary = await self.generate_commentary(
+                    session=session,
+                    side=side,
+                    action=action,
+                    manager_name=manager_name,
+                    target_player_name=str(target_player_name) if target_player_name else None,
+                    incident=incident,
+                    intensity=str(intensity) if intensity else None,
+                    effects=effects,
+                )
+                used_fallback = False
+                if not commentary:
+                    used_fallback = True
+                    commentary = self.fallback_commentary(
+                        session=session,
+                        side=side,
+                        action=action,
+                        manager_name=manager_name,
+                        target_player_name=str(target_player_name) if target_player_name else None,
+                        incident=incident,
+                        intensity=str(intensity) if intensity else None,
+                        effects=effects,
+                    )
+
+                minute = int(getattr(st, "minute", 0) or rec.get("minute") or 0)
+                feed_text = f"{minute}' — TOUCHLINE: {commentary}"
+                event = {
+                    "event_type": "touchline_interaction",
+                    "minute": minute,
+                    "team_side": side,
+                    "commentary": feed_text,
+                    "payload": {
+                        "detail": feed_text,
+                        "action_key": action.key,
+                        "action_label": action.label,
+                        "category": action.category,
+                        "manager_user_id": rec.get("manager_user_id"),
+                        "manager_name": manager_name,
+                        "target_player_api_id": rec.get("target_player_api_id"),
+                        "target_player_name": target_player_name,
+                        "incident_ref": rec.get("incident_ref"),
+                        "effects": effects,
+                        "llm": not used_fallback,
+                    },
+                }
+                events.append(event)
+                rec["status"] = "resolved"
+                rec["commentary"] = feed_text
+                rec["resolved_minute"] = minute
+
+                try:
+                    row_id = rec.get("interaction_id")
+                    if row_id is not None:
+                        await self.update_interaction(int(row_id), status="completed", commentary=feed_text, effects=effects, error=None)
+                except Exception:
+                    logger.exception("Failed to mark touchline interaction completed id=%s", rec.get("interaction_id"))
+            except Exception:
+                logger.exception("Failed to resolve pending touchline interaction match_id=%s rec=%s", getattr(st, "id", None), rec.get("action_key"))
+                rec["status"] = "failed"
+                try:
+                    row_id = rec.get("interaction_id")
+                    if row_id is not None:
+                        await self.update_interaction(int(row_id), status="failed", commentary=None, effects=rec.get("effects") if isinstance(rec.get("effects"), dict) else None, error="resolve_failed")
+                except Exception:
+                    pass
+
+        # keep unresolved/remaining for next time (should be rare)
+        still_pending = [r for r in remaining if isinstance(r, dict) and r.get("status") == "queued"]
+        subm["_pending_touchline_actions"] = still_pending
+        # also store resolved history for prompt context (bounded)
+        resolved_hist = subm.setdefault("_resolved_touchline_actions", [])
+        if isinstance(resolved_hist, list):
+            resolved_hist.extend([r for r in to_resolve if isinstance(r, dict)])
+            subm["_resolved_touchline_actions"] = resolved_hist[-20:]
+        else:
+            subm["_resolved_touchline_actions"] = [r for r in to_resolve if isinstance(r, dict)][-20:]
+        st.submission = subm
+        return events
+
+    async def create_touchline_event(self, *, session, side: str, manager_user_id: int, manager_name: str, action: TouchlineAction, target_player_api_id: int | None = None, incident_ref: str | None = None, intensity: str | None = None, guild_id: int | None = None, channel_id: int | None = None) -> dict[str, Any]:
+        """Compatibility wrapper: queue the interaction (deferred LLM/commentary)."""
+        return await self.queue_touchline_interaction(
+            session=session,
+            side=side,
+            manager_user_id=manager_user_id,
+            manager_name=manager_name,
+            action=action,
+            target_player_api_id=target_player_api_id,
+            incident_ref=incident_ref,
+            intensity=intensity,
+            guild_id=guild_id,
+            channel_id=channel_id,
+        )

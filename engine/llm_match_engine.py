@@ -337,10 +337,12 @@ class LLMMatchEngine:
             "Begin the match simulation now using the exact fixture context below.\n"
             "Follow the system instructions exactly. Display starting lineups and kick off from 1' to 45', then stop at the first scheduled break.\n"
             f"{mode_instr}\n"
-            "IMPORTANT: Each side's TACTICS and MANAGER TACTICAL INSTRUCTIONS are mandatory. Simulate both teams according to their submitted tactics/instructions throughout the match (formation behavior, pressing, line height, tempo, build-up, transitions, width, marking, and any custom instructions). Do not reveal opponent tactics in commentary.\n\n"
+            "IMPORTANT: Each side's TACTICS and MANAGER TACTICAL INSTRUCTIONS are mandatory. Simulate both teams according to their submitted tactics/instructions throughout the match (formation behavior, pressing, line height, tempo, build-up, transitions, width, marking, and any custom instructions). Do not reveal opponent tactics in commentary.\n"
+            "TOUCHLINE INTERACTIONS: During tactical breaks, human managers may use Touchline Interactions (motivation, criticism, referee questions, opposition reactions, celebrations, tactical communication). If touchline actions are provided in a break-resume message, reflect them naturally and fairly; backend effects are already applied. Never invent incidents/goals/cards/subs from touchline actions and never show bias.\n\n"
             + "\n".join(ctx_lines)
             + "\n\n"
-            f"=== HOME SIDE ({home_name}) ===\n{home}\n\n=== AWAY SIDE ({away_name}) ===\n{away}\n"
+            f"=== HOME SIDE ({home_name}) ===\n{home}\n\n=== AWAY SIDE ({away_name}) ===\n{away}\n\n"
+            "Simulate now: show starting lineups, then play 1' to 45' (4-6 key events total for this interval), then stop at Half-Time with the required break outputs."
         )
 
     async def _call_llm(self, user_message: str, *, temperature: float = 0.7, max_tokens: int = 3500) -> str | None:
@@ -900,6 +902,29 @@ class LLMMatchEngine:
         t = re.sub(r"\n{3,}", "\n\n", t).strip()
         return t
 
+    def _is_bad_segment_response(self, text: str | None, *, expected: str = "segment") -> bool:
+        t = str(text or "").strip()
+        if not t:
+            return True
+        low = t.lower()
+        # obvious refusals/errors
+        if re.search(r"\b(i cannot|i can't|cannot simulate|as an ai|unable to comply)\b", low):
+            return True
+        if len(t) < 180:
+            return True
+        # must contain at least one time marker or core match marker
+        has_minute = bool(re.search(r"\b\d{1,3}(?:\+\d+)?'", t))
+        has_match_marker = bool(re.search(r"(?i)\b(kick[- ]?off|half[- ]?time|full[- ]?time|goal|shot|save|corner|foul|substitution|yellow card|red card|penalty)\b", t))
+        if not has_minute and not has_match_marker:
+            return True
+        # start segment should not jump straight to a tiny halftime-only stub
+        if expected == "start":
+            mins = [int(m) for m in re.findall(r"\b(\d{1,3})(?:\+\d+)?'", t)]
+            early = [m for m in mins if m < 40]
+            if len(t) < 500 and not early and re.search(r"\bhalf[- ]?time\b", low):
+                return True
+        return False
+
     def _make_text_events(self, text: str) -> list[dict[str, Any]]:
         evs: list[dict[str, Any]] = []
         cleaned = self._strip_internal_memory(text)
@@ -924,6 +949,25 @@ class LLMMatchEngine:
             detail = f"Match simulation could not start (LLM error: {err}). Please try again."
             self.state.status = "error"
             return [self._emit("error", payload={"detail": detail}, commentary=detail)]
+
+        # Guard: reject obviously broken/too-short responses to avoid "skipping to 45'".
+        if self._is_bad_segment_response(resp, expected="start"):
+            logger.warning(
+                "LLM start returned low-quality/too-short response match_id=%s len=%s; retrying once",
+                getattr(self.state, "id", "?"), len(str(resp or "")),
+            )
+            retry = await self._call_llm(setup_msg, temperature=0.6, max_tokens=4000)
+            if isinstance(retry, str) and not self._is_bad_segment_response(retry, expected="start"):
+                resp = retry
+            elif isinstance(retry, str) and len(str(retry).strip()) > len(str(resp or "").strip()):
+                resp = retry
+
+        if self._is_bad_segment_response(resp, expected="start"):
+            err = str(getattr(self.llm, "last_error", "") or "llm_bad_response")
+            detail = f"Match simulation could not start (LLM returned an unusable/too-short response). Please try again."
+            self.state.status = "error"
+            self.state.phase = "error"
+            return [self._emit("error", payload={"detail": detail, "llm_error": err[:500]}, commentary=detail)]
 
         self._initialized = True
         self._update_state_from_text(resp)
@@ -1078,18 +1122,19 @@ class LLMMatchEngine:
         max_attempts = 3
         for attempt in range(1, max_attempts + 1):
             resp = await self._call_llm(msg, temperature=0.7, max_tokens=4000)
-            if isinstance(resp, str) and resp.strip():
+            if isinstance(resp, str) and resp.strip() and not self._is_bad_segment_response(resp, expected="segment"):
                 break
             err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
+            quality = "bad_response" if (isinstance(resp, str) and resp.strip()) else "empty_response"
             logger.warning(
-                "LLM resume_after_break no response match_id=%s break=%s attempt=%s/%s err=%s",
-                getattr(self.state, "id", "?"), br, attempt, max_attempts, err[:300],
+                "LLM resume_after_break %s match_id=%s break=%s attempt=%s/%s err=%s len=%s",
+                quality, getattr(self.state, "id", "?"), br, attempt, max_attempts, err[:300], len(str(resp or "")),
             )
             if attempt < max_attempts:
                 # Small backoff before retrying the same break resume.
                 await asyncio.sleep(1.5 * attempt)
 
-        if not resp:
+        if not resp or self._is_bad_segment_response(resp, expected="segment"):
             self._resume_fail_count = int(getattr(self, "_resume_fail_count", 0) or 0) + 1
             err = str(getattr(self.llm, "last_error", "") or "llm_no_response")
             detail = (
@@ -1123,6 +1168,23 @@ class LLMMatchEngine:
         next_br, finished = self._detect_break(resp)
         evs = self._make_text_events(resp)
 
+        # Guard: never regress to the same or an earlier break.
+        order = ["halftime", "break_60", "break_75", "break_90", "break_105", "break_120", "pre_penalties"]
+        try:
+            cur_idx = order.index(br) if br in order else -1
+        except Exception:
+            cur_idx = -1
+        if next_br and next_br in order:
+            if cur_idx >= 0 and order.index(next_br) <= cur_idx:
+                next_br = None
+        # Also guard against "finished" being detected when we only resumed from halftime/break_60/75 in regular time
+        # unless the text clearly indicates final whistle/end of match (medical report / full-time block).
+        if finished and br in {"halftime", "break_60", "break_75"}:
+            has_final_marker = bool(re.search(r"(?im)\b(full[- ]?time|end of (the )?match|match ends?)\b", resp)) and bool(re.search(r"(?im)\b(medical report|official man of the match|match stat sheet)\b", resp))
+            if not has_final_marker:
+                # LLM may have emitted a premature FT marker; keep flow going.
+                finished = False
+
         if finished:
             self.state.status = "finished"
             self.state.phase = "finished"
@@ -1139,6 +1201,10 @@ class LLMMatchEngine:
             # Infer next break from progression
             next_br = self._infer_next_break(br)
 
+        # Final sanity: never return to same/earlier break.
+        if next_br and next_br in order and cur_idx >= 0 and order.index(next_br) <= cur_idx:
+            next_br = self._infer_next_break(br)
+
         if next_br:
             self.state.pending_break = next_br
             self.state.home_break_decision_done = False
@@ -1152,6 +1218,20 @@ class LLMMatchEngine:
             self._pending_break = next_br
             self._pending_finished = False
         else:
+            # No next break inferred. If we just resumed from halftime/60/75, prefer moving to next break
+            # rather than ending the match abruptly on ambiguous output.
+            if br in {"halftime", "break_60"}:
+                forced = self._infer_next_break(br)
+                if forced:
+                    self.state.pending_break = forced
+                    self.state.home_break_decision_done = False
+                    self.state.away_break_decision_done = False
+                    self.state.status = "break"
+                    self.state.phase = "break"
+                    self._pending_break = forced
+                    self._pending_finished = False
+                    self._pending_segment_events = []
+                    return evs
             self.state.status = "finished"
             self.state.phase = "finished"
             self._pending_finished = True
@@ -1271,6 +1351,71 @@ class LLMMatchEngine:
                     parts.append("- No changes. Keep current tactics and lineup.")
             else:
                 parts.append("- No changes. Keep current tactics and lineup.")
+
+        # Touchline interactions (queued during break, resolved before resume)
+        try:
+            pending_touch = sub.get("_pending_touchline_actions") or []
+            resolved_touch = sub.get("_resolved_touchline_actions") or []
+            touch_items = []
+            if isinstance(pending_touch, list):
+                for r in pending_touch[-10:]:
+                    if isinstance(r, dict):
+                        touch_items.append(r)
+            if isinstance(resolved_touch, list):
+                # include recent resolved ones (likely for this break)
+                for r in resolved_touch[-10:]:
+                    if isinstance(r, dict):
+                        touch_items.append(r)
+            # de-dupe by interaction_id
+            seen_ids = set()
+            uniq = []
+            for r in touch_items:
+                rid = r.get("interaction_id")
+                if rid in seen_ids:
+                    continue
+                if rid is not None:
+                    seen_ids.add(rid)
+                uniq.append(r)
+            if uniq:
+                parts.append("\nTouchline interactions (manager actions during break; effects already applied fairly by match engine):")
+                for r in uniq[-8:]:
+                    side = r.get("side")
+                    team_nm = home_name if side == "home" else (away_name if side == "away" else "Team")
+                    mgr = r.get("manager_name") or "Manager"
+                    action_label = r.get("action_label") or r.get("action_key") or "touchline action"
+                    target = r.get("target_player_name")
+                    intensity = r.get("intensity")
+                    incident = r.get("incident_ref")
+                    eff = r.get("effects") if isinstance(r.get("effects"), dict) else {}
+                    line = f"- {team_nm} manager ({mgr}): {action_label}"
+                    if target:
+                        line += f" | target: {target}"
+                    if intensity:
+                        line += f" | intensity: {intensity}"
+                    if incident:
+                        line += f" | incident: {incident}"
+                    parts.append(line)
+                    # include compact effect summary (backend-applied)
+                    applied = eff.get("applied") if isinstance(eff, dict) else None
+                    if isinstance(applied, list) and applied:
+                        eff_bits = []
+                        for a in applied[:4]:
+                            if not isinstance(a, dict):
+                                continue
+                            t = a.get("type")
+                            if t == "player_confidence":
+                                eff_bits.append(f"player_confidence({a.get('player_name','player')} {a.get('delta','')})")
+                            elif t == "tactical_nudge":
+                                eff_bits.append(f"tactical_nudge({json.dumps(a.get('updates',{}), ensure_ascii=False)[:180]})")
+                            elif t == "manager_card":
+                                eff_bits.append(f"manager_card({a.get('card')})")
+                            elif t == "reputation":
+                                eff_bits.append("reputation(+1)")
+                        if eff_bits:
+                            parts.append("  backend_effects: " + "; ".join(eff_bits))
+                parts.append("Reflect these touchline actions naturally in commentary/context. Do not invent extra incidents, goals, cards, or subs. Respect the backend-applied effects and keep outcomes fair/realistic.")
+        except Exception:
+            pass
 
         parts.append("\nContinue the simulation from the next phase according to the system prompt. Stop at the next scheduled break or full time as instructed.")
         return "\n".join(parts)
