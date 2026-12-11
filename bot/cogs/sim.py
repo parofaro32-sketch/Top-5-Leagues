@@ -1213,17 +1213,17 @@ class SimCog(commands.Cog):
                         parts.append("sub instructions")
                     if not parts:
                         parts.append("instructions")
-                    # Signal touchline window (2 min) before auto-resume.
+                    # Signal touchline window (short, optional) before auto-resume.
                     try:
                         now_ts = int(__import__('time').time())
                         tw = subm.setdefault("_touchline_window", {})
-                        tw[s] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                        tw[s] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                         sess.state.submission = subm
                         await sess.save()
                     except Exception:
                         pass
 
-                    await inter.followup.send(f"{s.title()} {' + '.join(parts)} submitted privately. Side marked ready. You can still use Touchline Interactions for ~2 minutes before resume.", ephemeral=True)
+                    await inter.followup.send(f"{s.title()} {' + '.join(parts)} submitted privately. Side marked ready. You can still use Touchline Interactions for ~25 seconds before resume.", ephemeral=True)
 
                     # Broadcast sub events
                     if evs:
@@ -1395,12 +1395,12 @@ class SimCog(commands.Cog):
                     subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
                     tw = subm_tw.setdefault("_touchline_window", {})
                     now_ts = int(__import__('time').time())
-                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                     session.state.submission = subm_tw
                     await session.save()
                 except Exception:
                     pass
-                await self._safe_send(interaction, f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~2 minutes (optional).", ephemeral=True)
+                await self._safe_send(interaction, f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~25 seconds (optional).", ephemeral=True)
             except Exception:
                 logger.exception("br:keep failed match_id=%s side=%s", match_id, side)
                 await self._safe_send(interaction, "Failed to keep current tactics. Please try again.", ephemeral=True)
@@ -1421,13 +1421,13 @@ class SimCog(commands.Cog):
                     subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
                     tw = subm_tw.setdefault("_touchline_window", {})
                     now_ts = int(__import__('time').time())
-                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                    tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                     session.state.submission = subm_tw
                     await session.save()
                 except Exception:
                     pass
                 subs = actions.get("substitutions", [])
-                txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~2 minutes (optional)."
+                txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~25 seconds (optional)."
                 if subs:
                     txt += " Subs: " + ", ".join([f"{s.get('on_name')} for {s.get('off_name')}" for s in subs])
                 await self._safe_send(interaction, txt[:1900], ephemeral=True)
@@ -2417,7 +2417,7 @@ class SimCog(commands.Cog):
         view = BreakControlView(session.state.id, session)
         if prompt_key not in self._break_prompts_sent:
             try:
-                await channel.send(_clamp("Tactical break: submit tactics/subs (or Keep/AI) for your side. After both sides are ready, Touchline Interactions stay open for ~2 minutes before play resumes."), view=view)
+                await channel.send(_clamp("Tactical break: submit tactics/subs (or Keep/AI) for your side. After both sides are ready, Touchline Interactions stay open for ~25 seconds before play resumes."), view=view)
                 self._break_prompts_sent.add(prompt_key)
             except Exception:
                 try:
@@ -2579,10 +2579,10 @@ class SimCog(commands.Cog):
                                         except Exception:
                                             pass
                                     else:
-                                        expires.append(now_ts + 120)
-                                window_end = max(expires) if expires else (now_ts + 120)
+                                        expires.append(now_ts + 45)
+                                window_end = max(expires) if expires else (now_ts + 25)
                                 # cap to avoid absurd waits
-                                window_end = min(window_end, now_ts + 150)
+                                window_end = min(window_end, now_ts + 35)
                                 announce_key = f"_touchline_window_announced_{brk_key}"
                                 if not subm_tw.get(announce_key):
                                     subm_tw[announce_key] = True
@@ -2593,11 +2593,20 @@ class SimCog(commands.Cog):
                                         pass
                                     try:
                                         remaining = max(0, int(window_end - now_ts))
-                                        await channel.send(_clamp(f"⏳ Tactics locked in. Touchline Interactions are open for ~{max(1, remaining // 30) * 30}s (optional) before play resumes.", 500))
+                                        await channel.send(_clamp(f"⏳ Tactics locked in. Touchline Interactions are open for ~{max(10, min(30, remaining))}s (optional) before play resumes.", 500))
                                     except Exception:
                                         pass
                                 while int(__import__('time').time()) < window_end:
-                                    await asyncio.sleep(5)
+                                    await asyncio.sleep(3)
+                                    # If a touchline was queued, give a short grace period then resume.
+                                    try:
+                                        subm_poll = session.state.submission if isinstance(session.state.submission, dict) else {}
+                                        pending_touch = subm_poll.get("_pending_touchline_actions") or []
+                                        if isinstance(pending_touch, list) and pending_touch:
+                                            now2 = int(__import__('time').time())
+                                            window_end = min(window_end, now2 + 12)
+                                    except Exception:
+                                        pass
                                 subm_tw = session.state.submission if isinstance(session.state.submission, dict) else {}
                                 subm_tw[waited_key] = True
                                 session.state.submission = subm_tw

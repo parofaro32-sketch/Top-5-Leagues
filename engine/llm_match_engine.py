@@ -338,6 +338,7 @@ class LLMMatchEngine:
             "Follow the system instructions exactly. Display starting lineups and kick off from 1' to 45', then stop at the first scheduled break.\n"
             f"{mode_instr}\n"
             "IMPORTANT: Each side's TACTICS and MANAGER TACTICAL INSTRUCTIONS are mandatory. Simulate both teams according to their submitted tactics/instructions throughout the match (formation behavior, pressing, line height, tempo, build-up, transitions, width, marking, and any custom instructions). Do not reveal opponent tactics in commentary.\n"
+            "AI/BOT MANAGERS: AI-managed sides make realistic substitutions and tactical changes at breaks based on match state (score, stamina, ratings, cards/injuries, momentum). Apply any AI decisions provided in break messages exactly.\n"
             "TOUCHLINE INTERACTIONS: During tactical breaks, human managers may use Touchline Interactions (motivation, criticism, referee questions, opposition reactions, celebrations, tactical communication). If touchline actions are provided in a break-resume message, reflect them naturally and fairly; backend effects are already applied. Never invent incidents/goals/cards/subs from touchline actions and never show bias.\n\n"
             + "\n".join(ctx_lines)
             + "\n\n"
@@ -1320,7 +1321,7 @@ class LLMMatchEngine:
 
         parts = ["\n".join(header)]
         parts.append("")
-        parts.append("Break decisions / instructions are below. Apply any listed substitutions or tactical changes from this point onward. If no changes are listed for a side, keep that side unchanged.")
+        parts.append("Break decisions / instructions are below. Apply any listed substitutions or tactical changes from this point onward. AI/bot-managed sides make realistic substitutions and tactical changes based on match state (score, fatigue, ratings, cards/injuries, momentum); when decisions are listed, apply them exactly. If no changes are listed for a human-managed side, keep that side unchanged.")
 
         # Collect break decisions recorded in submission/state
         for side in ("home", "away"):

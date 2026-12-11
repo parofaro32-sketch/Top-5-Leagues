@@ -72,25 +72,46 @@ def decide_ai_break_actions(state: MatchState, side: Side, rng: random.Random | 
     cands.sort(key=lambda x: x[0], reverse=True)
 
     desired = 0
+    top_score = cands[0][0] if cands else 0.0
+    tired_or_poor = any((ps.stamina < 42 or (ps.rating < 5.8 and ps.minutes_played >= 25)) for _, ps in cands[:6])
     if state.pending_break == "halftime":
-        desired = 1 if any(s > 0.9 for s, _ in cands[:3]) else (1 if rng.random() < 0.25 else 0)
+        if top_score > 0.8 or tired_or_poor:
+            desired = 1
+        elif diff != 0:
+            desired = 1 if rng.random() < 0.55 else 0
+        else:
+            desired = 1 if rng.random() < 0.40 else 0
     elif state.pending_break == "break_60":
-        desired = 1 if any(s > 0.8 for s, _ in cands[:3]) or diff != 0 else (1 if rng.random() < 0.45 else 0)
+        if top_score > 0.7 or tired_or_poor or diff != 0:
+            desired = 1
+        else:
+            desired = 1 if rng.random() < 0.55 else 0
+        # occasional double change when chasing and bench has options
+        if diff < 0 and (top_score > 0.9 or tired_or_poor) and rng.random() < 0.35:
+            desired = 2
     elif state.pending_break == "break_75":
         if diff < 0:
-            desired = 2 if any(s > 0.6 for s, _ in cands[:3]) else 1
+            desired = 2 if (top_score > 0.6 or tired_or_poor or rng.random() < 0.75) else 1
         elif diff == 0:
-            desired = 1 if any(s > 0.8 for s, _ in cands[:3]) or rng.random() < 0.6 else 0
+            desired = 2 if (top_score > 1.0 and tired_or_poor) else (1 if (top_score > 0.65 or rng.random() < 0.75) else 0)
         else:
-            desired = 1 if any(s > 1.0 for s, _ in cands[:3]) else (1 if rng.random() < 0.4 else 0)
+            desired = 1 if (top_score > 0.85 or tired_or_poor or rng.random() < 0.55) else 0
 
     desired = min(desired, max(0, 5 - team.substitutions_made), len(bench), 3)
     used_off = set()
     used_on = set()
+    # If we intend to sub but no one meets threshold, lower bar to make a realistic tactical/freshness change.
+    effective_floor = 0.35
+    if desired > 0 and not any(sc >= 0.35 for sc, _ in cands):
+        effective_floor = -1.0
+
     for s, off in cands:
         if len(actions["substitutions"]) >= desired:
             break
-        if off.player_api_id in used_off or s < 0.35:
+        if off.player_api_id in used_off or s < effective_floor:
+            continue
+        # Avoid pointless keeper swaps and avoid random subs with no signal when floor was lowered.
+        if effective_floor < 0 and off.position == "GK":
             continue
         opts = []
         for b in bench:
@@ -130,7 +151,9 @@ def decide_ai_break_actions(state: MatchState, side: Side, rng: random.Random | 
             tu["defensive"].update({"pressing_intensity": "medium"})
             actions["notes"].append("pushing for an equaliser")
         else:
-            tu["attacking"].update({"mentality": "balanced"})
+            tu["attacking"].update({"mentality": "positive", "attacking_transitions": "balanced", "attacking_width": "wide"})
+            tu["defensive"].update({"pressing_intensity": "medium"})
+            actions["notes"].append("responding after going behind")
     elif diff > 0:
         if minute >= 75:
             tu["attacking"].update({"mentality": "cautious", "counterattacking": True, "attacking_transitions": "fast"})
@@ -140,14 +163,24 @@ def decide_ai_break_actions(state: MatchState, side: Side, rng: random.Random | 
             tu["attacking"].update({"mentality": "balanced", "counterattacking": True})
             tu["defensive"].update({"compactness": "high"})
             actions["notes"].append("managing the advantage")
+        else:
+            tu["attacking"].update({"mentality": "balanced", "counterattacking": True})
+            tu["defensive"].update({"compactness": "high", "defensive_block": "mid"})
+            actions["notes"].append("protecting the lead with control")
     else:
         if minute >= 75:
             tu["attacking"].update({"mentality": "positive", "attacking_transitions": "fast"})
             tu["defensive"].update({"pressing_intensity": "medium"})
             actions["notes"].append("seeking a winner")
         elif minute >= 60:
-            tu["attacking"].update({"mentality": "balanced"})
-            actions["notes"].append("keeping control")
+            tu["attacking"].update({"mentality": "positive", "attacking_transitions": "balanced"})
+            tu["defensive"].update({"pressing_intensity": "medium"})
+            actions["notes"].append("pushing for a winner")
+        else:
+            # HT level game: small tactical tidy-up based on game flow
+            tu["attacking"].update({"mentality": "balanced", "attacking_transitions": "balanced"})
+            tu["defensive"].update({"compactness": "medium"})
+            actions["notes"].append("halftime tactical adjustment")
 
     my_on = len(on_pitch)
     opp_on = len([ps for ps in state.player_states.values() if ps.team_side == state.opp_side(side) and ps.on_pitch and not ps.red_card])
@@ -207,10 +240,12 @@ async def decide_ai_break_actions_llm(state: MatchState, side: Side, llm_service
 
     import json, re
     sys = (
-        "You are a real football manager making in-match decisions. "
+        "You are a real football manager making in-match decisions during a live match break. "
         "Return ONLY valid JSON. No markdown. "
-        "Choose realistic substitutions/tactical tweaks based on score, minute, stamina, ratings, cards, and bench options. "
-        "Be decisive but not chaotic. Use 0-3 subs max this break and never exceed subs_left. "
+        "Make realistic substitutions and tactical changes based on score, minute, stamina, player ratings, yellow cards/injuries risk, momentum, and bench options. "
+        "Be decisive: if players are tired (low stamina), underperforming (low rating), on a yellow card, or the game state demands a change, make substitutions. "
+        "Use 0-3 subs max this break and never exceed subs_left. "
+        "Also adjust tactics when the scoreline/game state calls for it (chasing game, protecting lead, seeking winner, managing red card). "
         "Only use player IDs from on_pitch for off_player_id and bench for on_player_id. "
         "Do not invent players. "
         "JSON schema: {\"substitutions\":[{\"off_player_id\":int,\"on_player_id\":int,\"reason\":str}],"

@@ -88,12 +88,12 @@ class BreakControlView(discord.ui.View):
                 subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
                 tw = subm.setdefault("_touchline_window", {})
                 now_ts = int(__import__('time').time())
-                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                 self.session.state.submission = subm
                 await self.session.save()
             except Exception:
                 pass
-            await interaction.followup.send(f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~2 minutes (optional).", ephemeral=True)
+            await interaction.followup.send(f"{side.title()} side: current tactics kept and marked ready. Touchline Interactions are open for ~25 seconds (optional).", ephemeral=True)
         except Exception:
             try:
                 await interaction.followup.send("Failed to keep current tactics. Please try again.", ephemeral=True)
@@ -148,12 +148,12 @@ class BreakControlView(discord.ui.View):
                         import asyncio as _asyncio
                         now_ts = int(__import__('time').time())
                         tw = subm.setdefault("_touchline_window", {})
-                        tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                        tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                         self.session.state.submission = subm
                         await self.session.save()
                     except Exception:
                         pass
-                    await inter.followup.send(f"{side.title()} tactics/subs submitted privately and side marked ready. You can still use Touchline Interactions for ~2 minutes before resume.", ephemeral=True)
+                    await inter.followup.send(f"{side.title()} tactics/subs submitted privately and side marked ready. You can still use Touchline Interactions for ~25 seconds before resume.", ephemeral=True)
                 except Exception:
                     try:
                         await inter.followup.send("Failed to save tactics/subs. Please try again.", ephemeral=True)
@@ -210,12 +210,12 @@ class BreakControlView(discord.ui.View):
                 subm = self.session.state.submission if isinstance(self.session.state.submission, dict) else {}
                 tw = subm.setdefault("_touchline_window", {})
                 now_ts = int(__import__('time').time())
-                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 120}
+                tw[side] = {"ready_at": now_ts, "expires_at": now_ts + 25}
                 self.session.state.submission = subm
                 await self.session.save()
             except Exception:
                 pass
-            txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~2 minutes (optional)."
+            txt = "AI adjustments applied and side marked ready. Touchline Interactions are open for ~25 seconds (optional)."
             if subs:
                 txt += " Subs: " + ", ".join([f"{s.get('on_name')} for {s.get('off_name')}" for s in subs])
             await interaction.followup.send(txt[:1900], ephemeral=True)

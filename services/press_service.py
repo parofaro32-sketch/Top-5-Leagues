@@ -36,12 +36,24 @@ def generate_press_questions(state: Any, report: dict[str, Any] | None = None) -
     winner = home if hs > aws else (away if aws > hs else None)
     loser = away if hs > aws else (home if aws > hs else None)
     events = list(getattr(state, "events", []) or [])
-    goals = [e for e in events if getattr(e, "event_type", "") in ("goal", "penalty_scored")]
-    reds = [e for e in events if getattr(e, "event_type", "") in ("red_card", "second_yellow")]
-    yellows = [e for e in events if getattr(e, "event_type", "") == "yellow_card"]
-    pens = [e for e in events if getattr(e, "event_type", "") in ("penalty_scored", "penalty_missed", "penalty_saved")]
-    injuries = [e for e in events if getattr(e, "event_type", "") in ("injury", "injury_return")]
-    late_goal = next((e for e in goals if int(getattr(e, "minute", 0) or 0) >= 85), None)
+
+    def _etype(e):
+        return str(getattr(e, "event_type", "") or "")
+
+    def _minute(e):
+        try:
+            return int(getattr(e, "minute", 0) or 0)
+        except Exception:
+            return 0
+
+    goals = [e for e in events if _etype(e) in ("goal", "penalty_scored", "own_goal")]
+    reds = [e for e in events if _etype(e) in ("red_card", "second_yellow")]
+    yellows = [e for e in events if _etype(e) == "yellow_card"]
+    pens = [e for e in events if _etype(e) in ("penalty_scored", "penalty_missed", "penalty_saved", "penalty_awarded")]
+    injuries = [e for e in events if _etype(e) in ("injury", "injury_return")]
+    subs = [e for e in events if _etype(e) == "substitution"]
+    own_goals = [e for e in events if _etype(e) == "own_goal" or (isinstance(getattr(e, "payload", None), dict) and (getattr(e, "payload", {}) or {}).get("own_goal"))]
+    late_goal = next((e for e in goals if _minute(e) >= 85), None)
     first_goal = goals[0] if goals else None
     clean_sheet = (hs == 0 or aws == 0)
     stats = (report or {}).get("stats") or {}
@@ -49,15 +61,48 @@ def generate_press_questions(state: Any, report: dict[str, Any] | None = None) -
     away_poss = stats.get("possession_away")
     home_shots = stats.get("shots_home")
     away_shots = stats.get("shots_away")
+    home_sot = stats.get("shots_on_target_home")
+    away_sot = stats.get("shots_on_target_away")
+    home_xg = stats.get("xg_home")
+    away_xg = stats.get("xg_away")
+
+    # Build goal timeline by side to detect comebacks/blown leads
+    timeline = []
+    h, a = 0, 0
+    for g in goals:
+        side = getattr(g, "team_side", None)
+        if side == "home":
+            h += 1
+        elif side == "away":
+            a += 1
+        timeline.append((h, a, _minute(g), side, _event_player(g)))
+    comeback_team = None
+    blown_lead_team = None
+    if winner and timeline:
+        winner_side = "home" if hs > aws else "away"
+        loser_side = "away" if winner_side == "home" else "home"
+        was_behind = any((sc_h < sc_a if winner_side == "home" else sc_a < sc_h) for sc_h, sc_a, _, _, _ in timeline)
+        if was_behind:
+            comeback_team = winner
+            blown_lead_team = loser
+
+    # goal scorers
+    scorer_counts = {}
+    for g in goals:
+        nm = _event_player(g)
+        if nm:
+            scorer_counts[nm] = scorer_counts.get(nm, 0) + 1
+    brace_player = next((n for n, c in scorer_counts.items() if c == 2), None)
+    hattrick_player = next((n for n, c in scorer_counts.items() if c >= 3), None)
 
     rng = random.Random(str(getattr(state, "id", "")) + f"{hs}-{aws}-press")
     match_id = str(getattr(state, "id", ""))
 
-    # Build a rich pool and pick 3 distinct questions
+    # Build a rich pool and pick 4 distinct questions
     pool: list[str] = []
     if winner and diff >= 3:
         pool.append(
-            f"{winner} secured a dominant {hs}-{aws} win over {loser}. Looking beyond the scoreline, which tactical decisions or individual performances do you think set the tone, and how do you keep the squad grounded after such a convincing result?"
+            f"{winner} secured a dominant {hs}-{aws} win over {loser}. Looking beyond the scoreline, which tactical decisions or individual performances set the tone, and how do you keep the squad grounded after such a convincing result?"
         )
     if winner and diff == 1:
         pool.append(
@@ -67,22 +112,44 @@ def generate_press_questions(state: Any, report: dict[str, Any] | None = None) -
         pool.append(
             f"The match ended {home} {hs}-{aws} {away}. Considering the balance of play, do you feel your side created enough clear chances to win, and what specific adjustments will you make before the next fixture?"
         )
+    if comeback_team and blown_lead_team:
+        pool.append(
+            f"{comeback_team} came back to beat {blown_lead_team} {hs}-{aws}. What changed after falling behind — mentality, shape, or personnel — and what does this comeback say about your group's character?"
+        )
     if late_goal:
         p = _event_player(late_goal) or "a late goal"
-        m = int(getattr(late_goal, "minute", 0) or 0)
+        m = _minute(late_goal)
         pool.append(
             f"There was late drama at {m}' with {p} involved in a decisive moment in the {home} {hs}-{aws} {away} result. How did you see the team's mentality in that period, and what instructions did you give before that final phase?"
         )
     if reds:
         p = _event_player(reds[0])
-        m = int(getattr(reds[0], "minute", 0) or 0)
+        m = _minute(reds[0])
         who = f" involving {p}" if p else ""
         pool.append(
             f"A red card incident{who} around {m}' had a major influence on {home} {hs}-{aws} {away}. How did that change your tactical plan, and do you think your team adapted well to the numerical shift?"
         )
     if pens:
+        miss = any(_etype(e) in ("penalty_missed", "penalty_saved") for e in pens)
+        if miss:
+            pool.append(
+                f"Penalty moments were decisive in {home} {hs}-{aws} {away}, including a missed/saved penalty. How do you assess the penalty decisions and the psychological impact on your players after that moment?"
+            )
+        else:
+            pool.append(
+                f"Penalty incidents were a major talking point in {home} {hs}-{aws} {away}. What is your assessment of the penalty decisions, your players' composure in those moments, and how you prepare for high-pressure situations like that?"
+            )
+    if own_goals:
         pool.append(
-            f"Penalty incidents were a major talking point in {home} {hs}-{aws} {away}. What is your assessment of the penalty decisions, your players' composure in those moments, and how you prepare the squad mentally for high-pressure situations like that?"
+            f"An own goal affected the {home} {hs}-{aws} {away} scoreline. How did your team respond emotionally and tactically after that setback, and what did you say to settle the players?"
+        )
+    if hattrick_player:
+        pool.append(
+            f"{hattrick_player} scored a hat-trick in {home} {hs}-{aws} {away}. How important was that individual performance to your game plan, and how do you keep that player performing at this level?"
+        )
+    elif brace_player:
+        pool.append(
+            f"{brace_player} scored twice in {home} {hs}-{aws} {away}. Was that movement/finishing something you targeted in the tactical plan, and how did the team create those chances for him?"
         )
     if clean_sheet and winner:
         pool.append(
@@ -94,26 +161,61 @@ def generate_press_questions(state: Any, report: dict[str, Any] | None = None) -
         )
     if first_goal:
         p = _event_player(first_goal) or "the opener"
-        m = int(getattr(first_goal, "minute", 0) or 0)
+        m = _minute(first_goal)
         pool.append(
             f"The opening goal ({p}, {m}') shaped the flow of {home} {hs}-{aws} {away}. How important was that moment in your game plan, and did the match unfold the way you expected after going ahead or falling behind?"
         )
     if home_poss is not None and away_poss is not None:
-        pool.append(
-            f"The possession battle finished around {home_poss}-{away_poss} in {home} {hs}-{aws} {away}. Do you feel your side controlled the right areas of the pitch, and what does this tell you about your midfield balance and build-up play?"
-        )
+        try:
+            hp = float(home_poss); ap = float(away_poss)
+        except Exception:
+            hp = ap = None
+        if hp is not None and ap is not None:
+            pool.append(
+                f"The possession battle finished around {home_poss}-{away_poss} in {home} {hs}-{aws} {away}. Do you feel your side controlled the right areas of the pitch, and what does this tell you about your midfield balance and build-up play?"
+            )
+            if winner and ((winner == home and ap > hp + 8) or (winner == away and hp > ap + 8)):
+                pool.append(
+                    f"{winner} won despite seeing less of the ball in {home} {hs}-{aws} {away}. Was that a deliberate low-possession game plan, and which defensive or transition moments were key?"
+                )
+            if winner and ((winner == home and hp < ap - 8) or (winner == away and ap < hp - 8)):
+                pool.append(
+                    f"{winner} dominated possession but still had to manage the game carefully in {home} {hs}-{aws} {away}. How close was the performance to your ideal control model, and where can the team be sharper?"
+                )
     if home_shots is not None and away_shots is not None:
         pool.append(
             f"Shot count and chance quality were under scrutiny in {home} {hs}-{aws} {away} (shots {home_shots}-{away_shots}). Are you satisfied with the chances created, or do you think your team needs to be more ruthless and creative in the final third?"
+        )
+    if home_sot is not None and away_sot is not None:
+        pool.append(
+            f"On-target chances told part of the story in {home} {hs}-{aws} {away} (shots on target {home_sot}-{away_sot}). Did your team create the right kind of chances, and how do you rate the finishing and goalkeeper performance?"
+        )
+    if home_xg is not None and away_xg is not None:
+        pool.append(
+            f"The xG picture ({home_xg}-{away_xg}) compared with the {hs}-{aws} scoreline raises questions. Do you think the result matched the performance, and what does that say about your team's efficiency at both ends?"
+        )
+    if subs:
+        pool.append(
+            f"There were {len(subs)} substitution(s) in {home} {hs}-{aws} {away}. How much did your changes affect the rhythm and tactical balance, and was there one substitution that changed the game most?"
         )
     if injuries:
         pool.append(
             f"Injuries/fitness concerns appeared during {home} {hs}-{aws} {away}. What is the latest update on the affected players, and how will that influence your rotation and tactical choices in the next match?"
         )
-    if yellows:
+    if yellows or reds:
+        total_cards = len(yellows) + len(reds)
         pool.append(
-            f"Discipline was a factor with {len(yellows)} yellow card(s) shown in {home} {hs}-{aws} {away}. Are you concerned about your team's aggression and decision-making in duels, and how will you manage suspensions or caution risks going forward?"
+            f"Discipline was a factor with {total_cards} card(s) in {home} {hs}-{aws} {away}. Are you concerned about your team's aggression and decision-making in duels, and how will you manage suspensions or caution risks going forward?"
         )
+    if total >= 5:
+        pool.append(
+            f"It was an open, high-scoring game ({home} {hs}-{aws} {away}, {total} goals). Did the chaos suit your plan, or are you worried about the defensive control your team lost?"
+        )
+    if winner and diff == 1 and late_goal:
+        pool.append(
+            f"The {hs}-{aws} scoreline stayed on a knife-edge until late on. What pleased you most about your side's concentration under pressure, and what nearly went wrong?"
+        )
+
     # Always-available detailed fallbacks
     pool.append(
         f"After {home} {hs}-{aws} {away}, what was the most important tactical lesson you take from this match, and which specific area do you want to improve immediately in training?"
@@ -124,19 +226,23 @@ def generate_press_questions(state: Any, report: dict[str, Any] | None = None) -
     pool.append(
         f"With this {home} {hs}-{aws} {away} result in mind, how does this affect your short-term objectives and dressing-room message for the next fixture?"
     )
+    pool.append(
+        f"How do you assess your team's in-game adjustments in {home} {hs}-{aws} {away} — especially the changes made at key moments — and what would you do differently if you replayed this match?"
+    )
 
     # Deduplicate preserving order
     seen = set()
     uniq = []
     for q in pool:
-        k = q.strip().lower()
+        q = str(q or "").strip()
+        k = q.lower()
         if k and k not in seen:
             seen.add(k)
-            uniq.append(q.strip())
+            uniq.append(q)
 
     rng.shuffle(uniq)
-    questions = uniq[:3]
-    while len(questions) < 3:
+    questions = uniq[:4]
+    while len(questions) < 4:
         questions.append(f"After {home} {hs}-{aws} {away}, what is your message to the supporters and what must improve next?")
 
     return {

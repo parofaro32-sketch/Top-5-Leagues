@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 def _parse_press_questions(raw: Any) -> list[str]:
     if isinstance(raw, list):
         qs = [str(x).strip() for x in raw if str(x).strip()]
-        return qs[:3] if qs else []
+        return qs[:4] if qs else []
     s = str(raw or "").strip()
     if not s:
         return []
@@ -27,13 +27,13 @@ def _parse_press_questions(raw: Any) -> list[str]:
         if isinstance(data, list):
             qs = [str(x).strip() for x in data if str(x).strip()]
             if qs:
-                return qs[:3]
+                return qs[:4]
     except Exception:
         pass
     # fallback: split by numbered lines
     parts = [p.strip(" -") for p in re.split(r"\n\s*(?:\d+[\).]\s*)", s) if p.strip()]
     if len(parts) >= 2:
-        return parts[:3]
+        return parts[:4]
     return [s]
 
 
@@ -59,19 +59,31 @@ class PressAnswerModal(discord.ui.Modal, title="Post-Match Press Conference"):
         max_length=900,
         placeholder="Your response to question 3...",
     )
+    a4 = discord.ui.TextInput(
+        label="Answer 4",
+        style=discord.TextStyle.paragraph,
+        required=True,
+        max_length=900,
+        placeholder="Your response to question 4...",
+    )
 
     def __init__(self, cog: "PressCog", press_id: int, questions: list[str]):
         super().__init__()
         self.cog = cog
         self.press_id = press_id
-        self.questions = questions[:3]
+        self.questions = questions[:4]
         # Put question snippets into placeholders (Discord limit 100)
-        for i, inp in enumerate((self.a1, self.a2, self.a3)):
+        for i, inp in enumerate((self.a1, self.a2, self.a3, self.a4)):
             q = self.questions[i] if i < len(self.questions) else f"Question {i+1}"
             inp.placeholder = (q[:97] + "...") if len(q) > 100 else q
 
     async def on_submit(self, interaction: discord.Interaction):
-        answers = [str(self.a1.value or "").strip(), str(self.a2.value or "").strip(), str(self.a3.value or "").strip()]
+        answers = [
+            str(self.a1.value or "").strip(),
+            str(self.a2.value or "").strip(),
+            str(self.a3.value or "").strip(),
+            str(self.a4.value or "").strip(),
+        ]
         await self.cog.handle_press_answer(interaction, self.press_id, answers)
 
 
@@ -121,11 +133,11 @@ class PressCog(commands.Cog):
                     questions = ctx.get("questions") or ([ctx.get("question")] if ctx.get("question") else [])
                 except Exception:
                     questions = []
-            while len(questions) < 3:
+            while len(questions) < 4:
                 questions.append("What is your message after this match and what must improve next?")
             if interaction.response.is_done():
                 return
-            await interaction.response.send_modal(PressAnswerModal(self, int(press_id), questions[:3]))
+            await interaction.response.send_modal(PressAnswerModal(self, int(press_id), questions[:4]))
         except Exception:
             logger.exception("press modal open failed press_id=%s", press_id)
             try:
@@ -181,20 +193,20 @@ class PressCog(commands.Cog):
                 await interaction.followup.send(embed=error_embed("Closed", "This press conference is already closed."), ephemeral=True)
                 return
             answers = [str(a or "").strip() for a in (answers or [])]
-            if len(answers) < 3 or any(not a for a in answers[:3]):
-                await interaction.followup.send(embed=error_embed("Incomplete Answers", "Please answer all 3 press questions."), ephemeral=True)
+            if len(answers) < 4 or any(not a for a in answers[:4]):
+                await interaction.followup.send(embed=error_embed("Incomplete Answers", "Please answer all 4 press questions."), ephemeral=True)
                 return
             questions = _parse_press_questions(pr.get("question"))
-            if len(questions) < 3:
+            if len(questions) < 4:
                 try:
                     ctx = json.loads(pr.get("context_json") or "{}")
                     questions = ctx.get("questions") or questions
                 except Exception:
                     pass
-            while len(questions) < 3:
+            while len(questions) < 4:
                 questions.append("What is your message after this match?")
 
-            payload = {"questions": questions[:3], "answers": answers[:3]}
+            payload = {"questions": questions[:4], "answers": answers[:4]}
             await self.bot.db.execute(
                 "INSERT INTO press_answers(press_id,user_id,answer_text,created_at) VALUES(?,?,?,?)",
                 (int(press_id), interaction.user.id, json.dumps(payload), utc_now_iso()),
@@ -206,7 +218,7 @@ class PressCog(commands.Cog):
 
             team = pr.get("team_name") or "Manager"
             lines = [f"**{team} manager (<@{interaction.user.id}>):**\n"]
-            for i, (q, a) in enumerate(zip(questions[:3], answers[:3]), start=1):
+            for i, (q, a) in enumerate(zip(questions[:4], answers[:4]), start=1):
                 lines.append(f"**Q{i}.** {q}\n**A{i}.** {a}\n")
             embed = success_embed("Post-Match Press Conference", "\n".join(lines)[:3900])
             try:
@@ -253,7 +265,7 @@ class PressCog(commands.Cog):
                     questions = ctx.get("questions") or [ctx.get("question")] or []
                 except Exception:
                     questions = []
-            while len(questions) < 3:
+            while len(questions) < 4:
                 questions.append("What is your message after this match and what must improve next?")
             team = pr.get("team_name")
             who = f" for **{team}** manager" if team else ""
@@ -262,11 +274,11 @@ class PressCog(commands.Cog):
                 # Safety: never post an unassigned press conference.
                 continue
             mention = f"<@{int(target)}>"
-            qblock = "\n\n".join([f"**Q{i}.** {q}" for i, q in enumerate(questions[:3], start=1)])
+            qblock = "\n\n".join([f"**Q{i}.** {q}" for i, q in enumerate(questions[:4], start=1)])
             desc = (
                 f"**Post-match press conference{who}**\n\n"
                 f"{qblock}\n\n"
-                f"Only {mention} can use the **Respond** button to answer all 3 questions."
+                f"Only {mention} can use the **Respond** button to answer all 4 questions."
             )
             embed = info_embed("Post-Match Press Conference", desc[:3900])
             view = PressRespondView(self, press_id)
